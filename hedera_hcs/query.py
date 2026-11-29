@@ -71,11 +71,11 @@ def query_from_normalized(normalized: NormalizedAssessment) -> EvidenceQuery:
 
 
 def query_from_canonical_payload(payload: Mapping[str, Any]) -> EvidenceQuery:
-    """Build a query from an already validated canonical v1 payload.
+    """Build a query from an already validated canonical v1 or v2 payload.
 
     The canonical payload deliberately does not contain its own digest, so the
-    shared canonical implementation recomputes it here. Consumers must not
-    invent or copy a hash from another field.
+    shared canonical dispatcher recomputes it here. Consumers must not invent
+    or copy a hash from another field.
     """
     material = canonical_incident(payload)
     return EvidenceQuery(
@@ -91,20 +91,25 @@ def build_evidence_query(
     *,
     scenario: str,
     incident_id: str | None = None,
+    assessment_id: str | None = None,
+    assessment_type: str = "command_center_assessment",
     upstream_evidence_hash: str | None = None,
 ) -> EvidenceQuery:
     """Normalize a Command Center assessment and return an exact-match query.
 
     ``scenario`` is mandatory because Command Center assessments do not carry
-    it. If ``incident_id`` is omitted it is derived deterministically from
-    anchored assessment data; it is never generated randomly or from the date
-    alone. The returned ``payload_hash`` is the single authoritative SHA-256 of
-    the canonical ``monitus.incident.v1`` payload.
+    it. If ``incident_id`` is omitted it is derived from immutable identity
+    context (assessment type, scenario, date and optional stable
+    ``assessment_id``), never from mutable evidence or a random UUID. The
+    returned ``payload_hash`` is the authoritative SHA-256 of the complete
+    canonical ``monitus.incident.v2`` payload. There is no v2-to-v1 fallback.
     """
     normalized = incident_from_assessment(
         assessment,
         incident_id=incident_id,
         scenario=scenario,
+        assessment_id=assessment_id,
+        assessment_type=assessment_type,
         upstream_evidence_hash=upstream_evidence_hash,
     )
     return query_from_normalized(normalized)

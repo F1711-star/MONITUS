@@ -25,6 +25,11 @@ from .canonical import (
 from .evidence import (
     APPROVED_MIRROR_HOST,
     DEFAULT_MIRROR_NODE_URL,
+    PROVENANCE_AUTHORITATIVE_MISMATCH,
+    PROVENANCE_CAPTURED_HISTORICAL,
+    PROVENANCE_LIVE,
+    PROVENANCE_LIVE_UNVERIFIED,
+    PROVENANCE_UNVERIFIED_IMPORT,
     STATUS_FAILED,
     STATUS_MISMATCH,
     STATUS_PENDING,
@@ -63,6 +68,16 @@ class PublicProof:
     record: EvidenceRecord
     verified_urls: tuple[str, ...]
     captured_date: str
+    trusted_captured: bool = True
+
+    @property
+    def provenance(self) -> str:
+        """Return the provenance claim justified by this artifact's origin."""
+        return (
+            PROVENANCE_CAPTURED_HISTORICAL
+            if self.trusted_captured
+            else PROVENANCE_UNVERIFIED_IMPORT
+        )
 
     @property
     def query(self) -> EvidenceQuery:
@@ -91,6 +106,7 @@ class LiveVerificationResult:
     topic_id: str
     sequence_number: int
     consensus_timestamp: str | None
+    provenance: str = PROVENANCE_LIVE_UNVERIFIED
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -101,6 +117,7 @@ class LiveVerificationResult:
             "topic_id": self.topic_id,
             "sequence_number": self.sequence_number,
             "consensus_timestamp": self.consensus_timestamp,
+            "provenance": self.provenance,
         }
 
 
@@ -159,9 +176,27 @@ def _mirror_transaction_id(transaction_id: str) -> str:
     return f"{account}-{seconds}-{(nanos + '000000000')[:9]}"
 
 
-def load_public_proof(path: str | Path | None = None) -> PublicProof:
-    """Validate a sanitized public proof and recompute all local digests."""
+def load_public_proof(
+    path: str | Path | None = None,
+    *,
+    trust_captured_verification: bool | None = None,
+) -> PublicProof:
+    """Validate a sanitized public proof and recompute all local digests.
+
+    Only the bundled historical artifact is trusted for its captured
+    verification claim by default. An arbitrary external JSON file may be
+    locally consistent, but it is downgraded to ``pending`` with
+    ``verification_provenance="unverified_import"``. A caller can override the
+    trust decision explicitly and remains responsible for that claim.
+    """
     proof_path = resolve_proof_path(path)
+    trusted = (
+        proof_path.resolve() == DEFAULT_PROOF_PATH.resolve()
+        if trust_captured_verification is None
+        else trust_captured_verification
+    )
+    if not isinstance(trusted, bool):
+        raise PublicProofError("trust_captured_verification must be a boolean or null")
     try:
         document = json.loads(proof_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -277,14 +312,14 @@ def load_public_proof(path: str | Path | None = None) -> PublicProof:
         sequence_number=sequence,
         consensus_timestamp=consensus,
         payload_hash=payload_hash,
-        verification_status=STATUS_VERIFIED,
+        verification_status=STATUS_VERIFIED if trusted else STATUS_PENDING,
         source="hedera_testnet",
         incident_id=incident_id,
         evidence_version=version,
         envelope=dict(envelope),
         envelope_sha256=envelope_hash,
         submitted_bytes_sha256=envelope_hash,
-        retrieved_bytes_sha256=envelope_hash,
+        retrieved_bytes_sha256=envelope_hash if trusted else None,
         upstream_evidence_hash=material.upstream_evidence_hash,
         canonical_payload=material.payload,
         network="testnet",
@@ -294,6 +329,14 @@ def load_public_proof(path: str | Path | None = None) -> PublicProof:
         # The artifact records a capture date, not a precise UTC verification
         # instant. Do not invent one.
         verified_at=None,
+        verification_provenance=(
+            PROVENANCE_CAPTURED_HISTORICAL if trusted else PROVENANCE_UNVERIFIED_IMPORT
+        ),
+        last_error=(
+            None
+            if trusted
+            else "Imported proof metadata is locally consistent but not independently verified"
+        ),
     )
     instance.to_public_record()
     return PublicProof(
@@ -302,6 +345,7 @@ def load_public_proof(path: str | Path | None = None) -> PublicProof:
         record=instance,
         verified_urls=tuple(urls),
         captured_date=captured_date,
+        trusted_captured=trusted,
     )
 
 
@@ -343,6 +387,7 @@ def reverify_public_proof(
             topic_id=topic_id,
             sequence_number=sequence,
             consensus_timestamp=None,
+            provenance=PROVENANCE_LIVE_UNVERIFIED,
         )
     if (
         lookup.result != "SUCCESS"
@@ -358,6 +403,7 @@ def reverify_public_proof(
             topic_id=topic_id,
             sequence_number=sequence,
             consensus_timestamp=None,
+            provenance=PROVENANCE_AUTHORITATIVE_MISMATCH,
         )
 
     correlated = checker.lookup_message_by_timestamp(topic_id, consensus)
@@ -370,6 +416,7 @@ def reverify_public_proof(
             topic_id=topic_id,
             sequence_number=sequence,
             consensus_timestamp=None,
+            provenance=PROVENANCE_LIVE_UNVERIFIED,
         )
     if correlated.sequence_number != sequence:
         return LiveVerificationResult(
@@ -380,6 +427,7 @@ def reverify_public_proof(
             topic_id=topic_id,
             sequence_number=sequence,
             consensus_timestamp=None,
+            provenance=PROVENANCE_AUTHORITATIVE_MISMATCH,
         )
 
     result = checker.verify(
@@ -401,23 +449,35 @@ def reverify_public_proof(
             topic_id=topic_id,
             sequence_number=sequence,
             consensus_timestamp=result.consensus_timestamp,
+            provenance=PROVENANCE_LIVE,
         )
-    if result.status in (STATUS_PENDING, STATUS_FAILED):
-        # Pending means bounded Mirror retrieval did not complete; failed means
-        # an authoritative malformed response. Neither may be shown as verified.
-        live_status = STATUS_SUBMITTED if result.status == STATUS_PENDING else STATUS_FAILED
+    if result.status == STATUS_PENDING:
+        # Bounded Mirror retrieval did not complete. This is operational, not
+        # an authoritative integrity conflict.
+        live_status = STATUS_SUBMITTED
+        provenance = PROVENANCE_LIVE_UNVERIFIED
+        reason = result.reason
+    elif result.status == STATUS_FAILED:
+        live_status = STATUS_FAILED
+        provenance = PROVENANCE_LIVE_UNVERIFIED
+        reason = result.reason
     elif result.status == STATUS_MISMATCH:
         live_status = STATUS_MISMATCH
+        provenance = PROVENANCE_AUTHORITATIVE_MISMATCH
+        reason = result.reason
     else:
-        # Any unrecognized verifier outcome is treated as an authoritative
-        # evidence conflict rather than being passed through as a new state.
-        live_status = STATUS_MISMATCH
+        # Reject an unsupported verifier outcome safely. Without a completed
+        # integrity comparison it must not be presented as a proven mismatch.
+        live_status = STATUS_FAILED
+        provenance = PROVENANCE_LIVE_UNVERIFIED
+        reason = f"Unsupported verifier status rejected: {result.status!r}"
     return LiveVerificationResult(
         status=live_status,
         verified=False,
-        reason=sanitize_text(result.reason),
+        reason=sanitize_text(reason),
         verified_at=None,
         topic_id=topic_id,
         sequence_number=sequence,
         consensus_timestamp=None,
+        provenance=provenance,
     )

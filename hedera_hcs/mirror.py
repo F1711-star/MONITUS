@@ -547,9 +547,19 @@ class MirrorNodeVerifier:
 
         local_hash = expected_payload_hash
         if incident is not None:
-            from .canonical import canonical_incident  # noqa: PLC0415 - avoid import cycle at module load
+            from .canonical import (  # noqa: PLC0415 - avoid import cycle at module load
+                canonical_incident,
+                canonical_payload_schema,
+            )
 
             try:
+                payload_schema = canonical_payload_schema(incident)
+                envelope_schema = envelope.get("incident_schema_version")
+                if envelope_schema is not None and envelope_schema != payload_schema:
+                    raise _PermanentVerificationError(
+                        "Envelope canonical schema does not match the local payload schema",
+                        STATUS_MISMATCH,
+                    )
                 recomputed = canonical_incident(incident).payload_hash
             except ValueError as exc:
                 raise _PermanentVerificationError(

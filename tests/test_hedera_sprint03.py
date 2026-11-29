@@ -161,17 +161,22 @@ class StableIdentityTests(unittest.TestCase):
         self.assertNotEqual(first.payload_hash, second.payload_hash)
 
     def test_two_incidents_same_date_and_scenario_are_distinct(self) -> None:
-        other = dict(ASSESSMENT, status="ISOLATED_ANOMALY", supporting_hospitals=["HOSP_TUN"])
-        first = build_evidence_query(ASSESSMENT, scenario="regional_outbreak")
-        second = build_evidence_query(other, scenario="regional_outbreak")
+        # The current engine emits one assessment per scenario/date. If a future
+        # source emits two, it must supply stable assessment_id discriminators.
+        other = dict(ASSESSMENT, explanation="second synthetic regional signal")
+        first = build_evidence_query(
+            ASSESSMENT, scenario="regional_outbreak", assessment_id="SYN-ASSESSMENT-A"
+        )
+        second = build_evidence_query(
+            other, scenario="regional_outbreak", assessment_id="SYN-ASSESSMENT-B"
+        )
         self.assertNotEqual(first.incident_id, second.incident_id)
         self.assertNotEqual(first.payload_hash, second.payload_hash)
 
     def test_stable_identity_across_process_restarts(self) -> None:
         script = (
             "import json; from hedera_hcs import build_evidence_query; "
-            "a={'date':'2024-03-18','status':'REGIONAL_SIGNAL_REQUIRES_REVIEW',"
-            "'supporting_hospitals':['HOSP_TUN','HOSP_SOU']}; "
+            f"a=json.loads({json.dumps(json.dumps(ASSESSMENT))}); "
             "q=build_evidence_query(a, scenario='regional_outbreak'); "
             "print(json.dumps(q.to_dict(), sort_keys=True))"
         )
@@ -202,7 +207,12 @@ class StableIdentityTests(unittest.TestCase):
         )
 
     def test_explicit_incident_id_overrides_derivation_but_version_differs(self) -> None:
-        changed = dict(ASSESSMENT, status="ISOLATED_ANOMALY", supporting_hospitals=["HOSP_TUN"])
+        changed = dict(
+            ASSESSMENT,
+            status="ISOLATED_ANOMALY",
+            supporting_hospitals=["HOSP_TUN"],
+            num_supporting_sites=1,
+        )
         first = build_evidence_query(
             ASSESSMENT, scenario="regional_outbreak", incident_id="SYN-INC-FIXED"
         )
@@ -815,9 +825,20 @@ class CommandCenterCompatibilityTests(unittest.TestCase):
         )
         self.assertEqual(normalized.incident["incident_date"], "2024-03-18")
         self.assertIsNone(normalized.incident["upstream_evidence_hash"])
-        self.assertIn("incident_id", normalized.anchored_fields)
-        self.assertIn("scenario", normalized.anchored_fields)
-        self.assertIn("explanation", normalized.unanchored_fields)
+        self.assertEqual(normalized.incident["schema_version"], "monitus.incident.v2")
+        for field in (
+            "date",
+            "status",
+            "supporting_hospitals",
+            "num_supporting_sites",
+            "explanation",
+            "evidence_dates",
+            "checks_passed",
+            "checks_failed",
+            "data_quality_warnings",
+        ):
+            self.assertIn(field, normalized.anchored_fields)
+        self.assertEqual(normalized.unanchored_fields, ())
         query = build_evidence_query(assessment, scenario="regional_outbreak")
         self.assertEqual(query.assessment_date, "2024-03-18")
         self.assertEqual(query.payload_hash, normalized.canonical.payload_hash)

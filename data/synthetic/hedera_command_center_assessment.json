@@ -1,0 +1,21 @@
+{
+  "date": "2024-03-18",
+  "status": "REGIONAL_SIGNAL_REQUIRES_REVIEW",
+  "supporting_hospitals": [
+    "HOSP_SOU",
+    "HOSP_TUN"
+  ],
+  "num_supporting_sites": 2,
+  "explanation": "Regional signal involving 2 hospitals on 2024-03-18, with persistence: 2 regional-signal days in trailing 3-day window. Requires review. NOT a confirmed outbreak.",
+  "evidence_dates": [
+    "2024-03-17",
+    "2024-03-18"
+  ],
+  "checks_passed": [
+    "no_duplicates",
+    "no_duplicates",
+    "persistence_check"
+  ],
+  "checks_failed": [],
+  "data_quality_warnings": []
+}

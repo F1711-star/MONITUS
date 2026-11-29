@@ -435,3 +435,85 @@ La preuve Sprint 02 était réelle mais isolée. Il fallait la rendre consultabl
 - Comptes finaux réellement observés : module Sprint 03 `Ran 41 tests`, `OK` — 41 réussis ; suite Hedera combinée `Ran 106 tests`, `OK (skipped=1)` — 105 réussis et 1 ignoré volontairement ; suite complète `Ran 244 tests`, `OK (skipped=1)` — 243 réussis et 1 ignoré. Aucun test ignoré n'est compté comme réussi.
 - Les CSV modifiés par la suite complète ont été restaurés. Aucune erreur réseau, aucun secret, aucune donnée patient réelle, aucune écriture Hedera supplémentaire, aucune PR, fusion, force-push ou modification de branche protégée n'a été ajoutée.
 - Le contrat reste **PROPOSED** ; l'intégration de bout en bout n'est pas déclarée terminée.
+
+---
+
+## 2026-11-29 — Sprint HEDERA HCS 04 : couverture v2, identité stable et préparation de publication
+
+### 1) Date et numéro d'étape
+- Date : 2026-11-29
+- Étape : Sprint HCS 04, après le contrat exact du Sprint 03.
+
+### 2) Ce que nous avons fait et quels fichiers ont changé
+- Branche `feature/hedera-hcs` vérifiée avant modification ; elle était synchronisée avec `origin/feature/hedera-hcs` au commit `1b15cfe40f1691d9f2181f19b3ca230197f20fd7`.
+- Aucune modification de `master`, `main`, `feature/command-center`, `demo/dashboard.py`, de la PR #2 ni de `docs/evidence/hedera-testnet-proof.json`.
+- Réécriture de `hedera_hcs/canonical.py` : un seul point d'hachage canonique pour `monitus.incident.v1` (preuve historique inchangée) et `monitus.incident.v2` (évaluation complète à neuf champs).
+- Réécriture de `hedera_hcs/normalize.py` : identité stable, scénario explicite, `assessment_id` optionnel fourni par la source, et retour au adaptateur v1 seulement pour une ancienne évaluation incomplète.
+- Mise à jour de `query.py`, `evidence.py`, `portable.py`, `service.py`, `mirror.py` et `__init__.py` pour la requête exacte à quatre champs, les deux extensions publiques compatibles et les six valeurs de provenance.
+- Ajout de `hedera_hcs/publication.py`, `scripts/hedera_command_center_publication.py`, `data/synthetic/hedera_command_center_assessment.json` et `docs/evidence/hedera-command-center-golden.json`.
+- Ajout de `tests/test_hedera_sprint04.py` (33 tests) et mise à jour de `tests/test_hedera_sprint03.py`.
+- Mise à jour de `docs/HEDERA_EVIDENCE_CONTRACT_V1.md` et `docs/HEDERA_HCS_INTEGRATION.md`. Le contrat partagé reste **PROPOSED**.
+
+### 3) Pourquoi nous devions le faire
+Le Sprint 03 permettait une lecture exacte mais n'anchrait que trois champs de l'évaluation. Il fallait couvrir les neuf champs réels du Command Center, rendre l'identité stable quand le contenu change, distinguer clairement une preuve capturée d'une re-vérification live, et préparer une publication future sans jamais la déclencher sans autorisation séparée.
+
+### 4) Comment ça fonctionne, expliqué simplement
+- `canonical.py` choisit le schéma depuis `schema_version`. Une absence de version signifie v1 pour garder les octets historiques. Une version inconnue est refusée. Il n'y a pas de conversion v2 vers v1 pour une évaluation complète.
+- Le payload v2 contient : schéma, identifiant, date, scénario, statut, hôpitaux triés, nombre de sites, explication, dates de preuve, checks réussis/échoués, avertissements et `upstream_evidence_hash` explicite (`null` si absent). Les listes de checks gardent leur ordre ; les hôpitaux sont triés car c'est un ensemble.
+- L'identifiant stable vient seulement du contexte immuable : type d'évaluation, scénario explicite, date canonique et `assessment_id` optionnel. Le statut, les hôpitaux, l'explication et le digest amont sont exclus de l'identité mais sont bien ancrés dans le hash. Exemple : `INC-62910CA8065DE496CA113941` pour l'évaluation synthétique `2024-03-18` / `regional_outbreak`.
+- `EvidenceQuery` garde exactement quatre champs : date, scénario, identifiant et hash. Il n'existe ni recherche par date seule, ni repli « latest », ni scénario implicite. Une lecture ne charge pas de credentials et ne contacte pas le réseau.
+- Les états (`pending`, `submitted`, `verified`, `failed`, `mismatch`, `simulated`) restent séparés de la provenance. Celle-ci indique comment l'affirmation a été obtenue : preuve capturée, re-vérification live, import non vérifié, préparation hors ligne, désaccord autoritaire ou vérification live non concluante.
+- Le fichier doré contient les valeurs attendues et reste `not_published`. La commande `prepare` recalcule tout et refuse toute différence. Elle ne crée pas de store, ne lit pas de clé et ne publie rien. Exemple :
+  ```bash
+  PYTHONPATH="$PWD" .venv/bin/python scripts/hedera_command_center_publication.py prepare
+  ```
+- La publication réelle nécessite une autorisation distincte et explicite. Un reçu `submitted` n'est pas une vérification indépendante.
+
+### 5) Nouveaux concepts appris
+- Une identité logique stable ne doit pas changer quand une preuve est corrigée ; sinon la même évaluation paraît être deux incidents différents.
+- Un `assessment_id` est un discriminateur fourni par la source. Le module ne doit jamais inventer d'UUID pour séparer deux évaluations du même jour.
+- `upstream_evidence_hash` peut être ancré sans faire partie de l'identité : c'est une donnée mutable capable de changer le hash sans changer l'incident logique.
+- La provenance évite de confondre « vérifié autrefois », « vérifié maintenant », « importé », « préparé hors ligne » et « échec temporaire ».
+- Un fichier doré avec empreintes attendues permet de détecter toute dérive du format canonique avant une publication autorisée.
+
+### 6) Erreurs rencontrées et causes réelles
+- **Erreur 1** : `NameError: name 'scenario' is not defined` dans la construction v2. Cause réelle : variable locale omise. Correction : utiliser explicitement le scénario validé.
+- **Erreur 2** : les anciennes évaluations minimales du Sprint 02 échouaient quand on exigeait les neuf champs. Cause réelle : application de v2 à un ancêtre incomplet. Correction : chemin v1 réservé aux évaluations incomplètes, jamais repli depuis une évaluation complète.
+- **Erreur 3** : `ImportError: cannot import name 'DEFAULT_PROOF_PATH' from 'hedera_hcs'`. Cause réelle : constante définie dans `hedera_hcs.portable`, pas exportée à la racine. Correction : importer depuis `hedera_hcs.portable`.
+- **Erreur 4** : `parse_envelope` manquait dans les imports du nouveau test. Cause réelle : oubli dans la liste d'import. Correction : ajout de l'import.
+- **Erreur 5** : un test appelait `canonical_incident` sur un dictionnaire encore au format évaluation. Cause réelle : ce dictionnaire n'avait pas encore été normalisé, donc le dispatch prenait v1 et refusait les champs supplémentaires. Correction : appeler d'abord `incident_from_assessment`.
+- **Erreur 6** : une commande de test a utilisé un chemin de worktree dupliqué `/home/firas/2 FIRAS/2 FIRAS/...`. Cause réelle : faute de frappe dans l'appel. Correction : chemin exact `/home/firas/2 FIRAS/ISIMM/Projects/MONITUS/.worktrees/hedera-hcs`.
+- **Erreur 7** : la suite complète dans le `.venv` du worktree a affiché 1 échec, `ModuleNotFoundError: No module named 'pandas'`. Cause réelle : cet environnement contient seulement le SDK Hedera. Correction : aucun paquet installé ; suite relancée avec le `.venv` du projet qui possède les dépendances du dashboard.
+- Aucune erreur réseau n'a été rencontrée pendant la re-vérification live autorisée en lecture seule.
+
+### 7) Comment nous les avons corrigées et pourquoi
+Chaque correction a été couverte par un test de non-régression dans `tests/test_hedera_sprint03.py` ou `tests/test_hedera_sprint04.py`. Les tests vérifient notamment l'ordre exact des champs v2, les hash attendus, l'absence de repli faible, les deux extensions publiques, les six provenances, le refus de publication sans autorisation et la détection d'une falsification du fichier doré.
+
+### 8) Résultats réels des commandes et tests exécutés
+- Avant implémentation : suite Hedera combinée `Ran 106 tests`, `OK (skipped=1)` ; suite complète `Ran 244 tests`, `OK (skipped=1)`.
+- Module Sprint 04 : `Ran 33 tests`, `OK` — 33 réussis, 0 échec, 0 erreur, 0 ignoré.
+- Suite Hedera combinée après changements : `Ran 139 tests`, `OK (skipped=1)` — 138 réussis, 0 échec, 0 erreur, 1 ignoré volontairement.
+- Suite complète avec le `.venv` du projet : `Ran 277 tests`, `OK (skipped=1)` — 276 réussis, 0 échec, 0 erreur, 1 ignoré volontairement.
+- Dry run réel : `mode="dry_run"`, `published=false`, `status="not_published"`, `guard="expected_hashes_match"`. Aucun fichier `data/hedera/evidence-sprint04.json` n'a été créé.
+- Valeurs attendues et observées : identifiant `INC-62910CA8065DE496CA113941`, payload SHA-256 `5ec620d017e42d3f39e7b2e64740ec8dd8b15480b723f4a1d848710476a66617`, envelope SHA-256 `69901a966aceb8746703c51bff47b67671206ef3371db03742fe1b80f757e2bf`.
+- Re-vérification live réelle de la preuve historique inchangée : `status="verified"`, `verified=true`, `verified_at="2026-11-29T17:00:41Z"`, topic `0.0.11662667`, séquence `1`, timestamp `1795960689.289430104`, provenance `live_reverification`.
+- Preuve historique conservée : payload SHA-256 `814052a9744f80e7ad848d613c476d6a505b24be55c1623dc2c2aff88c312611` et envelope SHA-256 `409ce8a5f1f3f130778aa89db998d4fd900d19c96cd7ba2b88384016aee46d23`.
+
+### 9) Incertitude et état réel
+- Aucune nouvelle écriture Hedera : aucun topic, message HCS, contrat, portefeuille, mainnet, previewnet ou déploiement. Aucune clé ni credential n'a été ajoutée aux fichiers suivis.
+- Aucune donnée patient réelle n'a été utilisée ; la fixture est entièrement synthétique et non identifiante.
+- Aucune PR créée ou fusionnée, aucune modification de branche protégée, aucun force-push et aucune modification du dashboard.
+- La preuve Sprint 02 reste un incident synthétique autonome. La re-vérification live confirme cette preuve historique ; elle ne prouve pas qu'une évaluation du Command Center est vérifiée.
+- Le contrat partagé reste **PROPOSED**. L'intégration de bout en bout n'est pas déclarée terminée.
+- Incertitude restante : la publication v2 réelle n'a pas été exécutée. Elle demande une autorisation explicite, des credentials configurés, une vérification Mirror séparée après publication et l'acceptation du contrat par l'équipe Command Center.
+
+### 10) Ce qu'il reste à faire
+- Examiner le diff complet, vérifier l'absence de secrets et de branches protégées modifiées.
+- Commiter puis pousser uniquement `feature/hedera-hcs`, sans force-push, PR ni fusion.
+- Attendre l'autorisation séparée avant d'exécuter la commande `publish --allow-testnet-publish`.
+
+### 11) Vérification finale relancée avant commit
+- Suite Hedera combinée relancée après la documentation : `Ran 139 tests in 0.185s`, `OK (skipped=1)` — 138 réussis, 0 échec, 0 erreur, 1 ignoré volontairement.
+- Suite complète relancée avec le `.venv` du projet : `Ran 277 tests in 2.900s`, `OK (skipped=1)` — 276 réussis, 0 échec, 0 erreur, 1 ignoré volontairement.
+- Les trois CSV synthétiques modifiés par les tests ont été restaurés avec `git checkout --` ; ils ne font pas partie du changement.
+- Aucune erreur rencontrée pendant cette dernière exécution.

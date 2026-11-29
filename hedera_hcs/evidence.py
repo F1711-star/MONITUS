@@ -13,7 +13,14 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 from urllib.parse import urlparse
 
-from .canonical import SHA256_PATTERN, canonical_incident, canonical_json_bytes
+from .canonical import (
+    INCIDENT_V1_SCHEMA_VERSION,
+    INCIDENT_V2_SCHEMA_VERSION,
+    SHA256_PATTERN,
+    canonical_incident,
+    canonical_json_bytes,
+    canonical_payload_schema,
+)
 
 SOURCE_HEDERA_TESTNET = "hedera_testnet"
 SOURCE_OFFLINE_SIMULATION = "offline_simulation"
@@ -37,6 +44,23 @@ VERIFICATION_STATUSES = frozenset(
 )
 SOURCE_VALUES = frozenset({SOURCE_HEDERA_TESTNET, SOURCE_OFFLINE_SIMULATION})
 NETWORK_VALUES = frozenset({"testnet"})
+
+PROVENANCE_CAPTURED_HISTORICAL = "captured_historical_verification"
+PROVENANCE_LIVE = "live_reverification"
+PROVENANCE_UNVERIFIED_IMPORT = "unverified_import"
+PROVENANCE_OFFLINE_PREPARED = "offline_prepared"
+PROVENANCE_AUTHORITATIVE_MISMATCH = "authoritative_integrity_mismatch"
+PROVENANCE_LIVE_UNVERIFIED = "live_check_unverified"
+VERIFICATION_PROVENANCE_VALUES = frozenset(
+    {
+        PROVENANCE_CAPTURED_HISTORICAL,
+        PROVENANCE_LIVE,
+        PROVENANCE_UNVERIFIED_IMPORT,
+        PROVENANCE_OFFLINE_PREPARED,
+        PROVENANCE_AUTHORITATIVE_MISMATCH,
+        PROVENANCE_LIVE_UNVERIFIED,
+    }
+)
 
 EVIDENCE_RECORD_SCHEMA_VERSION = "monitus.evidence-record.v1"
 APPROVED_MIRROR_HOST = "testnet.mirrornode.hedera.com"
@@ -71,6 +95,9 @@ PUBLIC_EVIDENCE_FIELDS = (
     "mirror_node_url",
     "verified_at",
     "last_error",
+    # Documented compatible extensions introduced with complete v2 coverage.
+    "canonical_schema_version",
+    "verification_provenance",
 )
 
 _TIMESTAMP_PATTERN = re.compile(
@@ -167,6 +194,8 @@ class EvidenceRecord:
     network: str | None = None
     mirror_node_url: str | None = None
     verified_at: str | None = None
+    canonical_schema_version: str | None = None
+    verification_provenance: str | None = None
 
     def __post_init__(self) -> None:
         if self.schema_version != EVIDENCE_RECORD_SCHEMA_VERSION:
@@ -175,6 +204,20 @@ class EvidenceRecord:
             self.verification_status not in VERIFICATION_STATUSES
         ):
             raise EvidenceContractError(f"Unsupported verification status: {self.verification_status!r}")
+        if self.verification_provenance is not None and (
+            not isinstance(self.verification_provenance, str)
+            or self.verification_provenance not in VERIFICATION_PROVENANCE_VALUES
+        ):
+            raise EvidenceContractError(
+                f"Unsupported verification provenance: {self.verification_provenance!r}"
+            )
+        if self.source == SOURCE_OFFLINE_SIMULATION and (
+            self.verification_provenance is not None
+            and self.verification_provenance != PROVENANCE_OFFLINE_PREPARED
+        ):
+            raise EvidenceContractError(
+                "Offline evidence provenance must be offline_prepared when present"
+            )
         if not isinstance(self.source, str) or self.source not in SOURCE_VALUES:
             raise EvidenceContractError(f"Unsupported source: {self.source!r}")
         if not isinstance(self.payload_hash, str) or not SHA256_PATTERN.fullmatch(self.payload_hash):
@@ -245,6 +288,18 @@ class EvidenceRecord:
 
         if not isinstance(self.canonical_payload, dict):
             raise EvidenceContractError("canonical_payload must be an object")
+        if self.canonical_schema_version is not None:
+            if self.canonical_schema_version not in (
+                INCIDENT_V1_SCHEMA_VERSION,
+                INCIDENT_V2_SCHEMA_VERSION,
+            ):
+                raise EvidenceContractError("Unsupported canonical_schema_version")
+            if self.canonical_payload and (
+                canonical_payload_schema(self.canonical_payload) != self.canonical_schema_version
+            ):
+                raise EvidenceContractError(
+                    "canonical_schema_version conflicts with canonical_payload"
+                )
         if self.assessment_date is not None and self.canonical_payload:
             if self.canonical_payload.get("incident_date") != self.assessment_date:
                 raise EvidenceContractError("assessment_date conflicts with canonical_payload")
@@ -253,6 +308,10 @@ class EvidenceRecord:
                 raise EvidenceContractError("scenario conflicts with canonical_payload")
         if self.canonical_payload:
             material = canonical_incident(self.canonical_payload)
+            if self.canonical_schema_version is None:
+                object.__setattr__(
+                    self, "canonical_schema_version", material.payload_schema_version
+                )
             if material.payload_hash != self.payload_hash:
                 raise EvidenceContractError("canonical_payload does not reproduce payload_hash")
             if material.payload["incident_id"] != self.incident_id:
@@ -320,6 +379,8 @@ class EvidenceRecord:
             "network": self.network,
             "mirror_node_url": self.mirror_node_url,
             "verified_at": self.verified_at,
+            "canonical_schema_version": self.canonical_schema_version,
+            "verification_provenance": self.verification_provenance,
         }
 
     @classmethod
@@ -353,6 +414,8 @@ class EvidenceRecord:
             network=data.get("network"),
             mirror_node_url=data.get("mirror_node_url"),
             verified_at=data.get("verified_at"),
+            canonical_schema_version=data.get("canonical_schema_version"),
+            verification_provenance=data.get("verification_provenance"),
         )
 
     def to_public_record(self) -> "PublicEvidenceRecord":
@@ -386,6 +449,8 @@ class PublicEvidenceRecord:
     mirror_node_url: str | None
     verified_at: str | None
     last_error: str | None
+    canonical_schema_version: str | None = None
+    verification_provenance: str | None = None
 
     def __post_init__(self) -> None:
         if self.schema_version != EVIDENCE_RECORD_SCHEMA_VERSION:
@@ -396,6 +461,23 @@ class PublicEvidenceRecord:
             raise EvidenceContractError("Public verification_status is not a persistent state")
         if not isinstance(self.source, str) or self.source not in SOURCE_VALUES:
             raise EvidenceContractError("Public source must be an explicit enum value")
+        if self.canonical_schema_version is not None and self.canonical_schema_version not in (
+            INCIDENT_V1_SCHEMA_VERSION,
+            INCIDENT_V2_SCHEMA_VERSION,
+        ):
+            raise EvidenceContractError("Unsupported public canonical_schema_version")
+        if self.verification_provenance is not None and (
+            not isinstance(self.verification_provenance, str)
+            or self.verification_provenance not in VERIFICATION_PROVENANCE_VALUES
+        ):
+            raise EvidenceContractError("Unsupported public verification_provenance")
+        if self.source == SOURCE_OFFLINE_SIMULATION and (
+            self.verification_provenance is not None
+            and self.verification_provenance != PROVENANCE_OFFLINE_PREPARED
+        ):
+            raise EvidenceContractError(
+                "Public offline provenance must be offline_prepared when present"
+            )
         if not isinstance(self.payload_hash, str) or not SHA256_PATTERN.fullmatch(self.payload_hash):
             raise EvidenceContractError("Public payload_hash is invalid")
         if self.network is not None and (
@@ -455,6 +537,8 @@ class PublicEvidenceRecord:
             "mirror_node_url": self.mirror_node_url,
             "verified_at": self.verified_at,
             "last_error": sanitize_text(self.last_error),
+            "canonical_schema_version": self.canonical_schema_version,
+            "verification_provenance": self.verification_provenance,
         }
 
     @classmethod
@@ -483,6 +567,13 @@ class PublicEvidenceRecord:
         if mirror_url is not None:
             mirror_url = validate_public_url(mirror_url)
 
+        canonical_version = record.canonical_schema_version
+        if canonical_version is None and record.canonical_payload:
+            canonical_version = canonical_payload_schema(record.canonical_payload)
+        provenance = record.verification_provenance
+        if provenance is None and record.source == SOURCE_OFFLINE_SIMULATION:
+            provenance = PROVENANCE_OFFLINE_PREPARED
+
         return cls(
             schema_version=EVIDENCE_RECORD_SCHEMA_VERSION,
             incident_id=record.incident_id,
@@ -504,4 +595,6 @@ class PublicEvidenceRecord:
             mirror_node_url=mirror_url,
             verified_at=record.verified_at,
             last_error=sanitize_text(record.last_error),
+            canonical_schema_version=canonical_version,
+            verification_provenance=provenance,
         )

@@ -16,6 +16,10 @@ from .canonical import (
     sha256_hex,
 )
 from .evidence import (
+    PROVENANCE_AUTHORITATIVE_MISMATCH,
+    PROVENANCE_LIVE,
+    PROVENANCE_OFFLINE_PREPARED,
+    PROVENANCE_LIVE_UNVERIFIED,
     SOURCE_HEDERA_TESTNET,
     SOURCE_OFFLINE_SIMULATION,
     STATUS_FAILED,
@@ -109,18 +113,23 @@ class HCSEvidenceService:
         *,
         incident_id: str | None = None,
         scenario: str,
+        assessment_id: str | None = None,
+        assessment_type: str = "command_center_assessment",
         upstream_evidence_hash: str | None = None,
     ) -> NormalizedAssessment:
-        """Map a real MONITUS assessment into the canonical v1 payload.
+        """Map a real MONITUS assessment into complete canonical v2 evidence.
 
         ``scenario`` is mandatory. If ``incident_id`` is absent, a deterministic
-        ID is derived from anchored assessment data instead of being invented.
+        ID is derived from immutable identity context. Incomplete legacy
+        assessments retain the Sprint 03 v1 adapter path.
         """
         try:
             return incident_from_assessment(
                 assessment,
                 incident_id=incident_id,
                 scenario=scenario,
+                assessment_id=assessment_id,
+                assessment_type=assessment_type,
                 upstream_evidence_hash=upstream_evidence_hash,
             )
         except ValueError as exc:
@@ -132,6 +141,8 @@ class HCSEvidenceService:
         *,
         scenario: str,
         incident_id: str | None = None,
+        assessment_id: str | None = None,
+        assessment_type: str = "command_center_assessment",
         upstream_evidence_hash: str | None = None,
     ) -> EvidenceQuery:
         """Return the exact four-field query for one displayed assessment."""
@@ -139,6 +150,8 @@ class HCSEvidenceService:
             assessment,
             scenario=scenario,
             incident_id=incident_id,
+            assessment_id=assessment_id,
+            assessment_type=assessment_type,
             upstream_evidence_hash=upstream_evidence_hash,
         )
 
@@ -167,6 +180,7 @@ class HCSEvidenceService:
             submitted_bytes_sha256=None,
             upstream_evidence_hash=material.upstream_evidence_hash,
             canonical_payload=material.payload,
+            verification_provenance=PROVENANCE_OFFLINE_PREPARED,
             last_error=result.last_error,
         )
         return self.store.upsert(record)
@@ -294,6 +308,81 @@ class HCSEvidenceService:
                 )
             )
 
+    @staticmethod
+    def _apply_mirror_result(
+        record: EvidenceRecord,
+        result: Any,
+        *,
+        context: str = "Mirror Node",
+    ) -> EvidenceRecord:
+        """Apply one verification outcome without inventing a stronger state.
+
+        ``verified`` and ``mismatch`` require a completed exact comparison.
+        ``failed`` is a definitive operational failure. ``pending`` and any
+        unsupported status are unresolved: a previously verified record keeps
+        its historical result and exposes the latest inconclusive recheck in
+        ``last_error``; all other records remain recoverable ``submitted``.
+        """
+        status = getattr(result, "status", None)
+        reason = getattr(result, "reason", None)
+        retrieved_bytes = getattr(result, "retrieved_bytes", None)
+        retrieved_digest = (
+            sha256_hex(retrieved_bytes) if isinstance(retrieved_bytes, bytes) else None
+        )
+
+        if status == STATUS_VERIFIED:
+            if retrieved_digest is not None and retrieved_digest != record.envelope_sha256:
+                return record.with_changes(
+                    verification_status=STATUS_MISMATCH,
+                    consensus_timestamp=None,
+                    verified_at=None,
+                    verification_provenance=PROVENANCE_AUTHORITATIVE_MISMATCH,
+                    last_error="Retrieved HCS bytes differ from the locally recorded envelope",
+                )
+            return record.with_changes(
+                verification_status=STATUS_VERIFIED,
+                consensus_timestamp=getattr(result, "consensus_timestamp", None)
+                or record.consensus_timestamp,
+                retrieved_bytes_sha256=retrieved_digest or record.retrieved_bytes_sha256,
+                verified_at=HCSEvidenceService._utc_now(),
+                verification_provenance=PROVENANCE_LIVE,
+                last_error=None,
+            )
+
+        if status == STATUS_MISMATCH:
+            return record.with_changes(
+                verification_status=STATUS_MISMATCH,
+                consensus_timestamp=None,
+                verified_at=None,
+                verification_provenance=PROVENANCE_AUTHORITATIVE_MISMATCH,
+                last_error=sanitize_text(reason) or "Authoritative integrity comparison failed",
+            )
+
+        if status == STATUS_FAILED:
+            return record.with_changes(
+                verification_status=STATUS_FAILED,
+                consensus_timestamp=None,
+                verified_at=None,
+                verification_provenance=PROVENANCE_LIVE_UNVERIFIED,
+                last_error=sanitize_text(reason) or f"{context} verification failed definitively",
+            )
+
+        if status == STATUS_PENDING:
+            detail = sanitize_text(reason) or f"{context} verification is still pending"
+        else:
+            detail = sanitize_text(
+                f"Unsupported verifier status {status!r} rejected; {reason or 'no reason supplied'}"
+            )
+        note = f"Latest {context} recheck was inconclusive: {detail}"
+        if record.verification_status == STATUS_VERIFIED:
+            # A temporary outage must not erase a successful historical check.
+            return record.with_changes(last_error=sanitize_text(note))
+        return record.with_changes(
+            verification_status=STATUS_SUBMITTED,
+            verification_provenance=PROVENANCE_LIVE_UNVERIFIED,
+            last_error=sanitize_text(note),
+        )
+
     def verify_existing(
         self,
         incident_id: str,
@@ -322,43 +411,7 @@ class HCSEvidenceService:
             incident=record.canonical_payload,
             expected_envelope_bytes=expected_bytes,
         )
-        if result.status == STATUS_VERIFIED:
-            retrieved_digest = (
-                sha256_hex(getattr(result, "retrieved_bytes", None))
-                if getattr(result, "retrieved_bytes", None) is not None
-                else None
-            )
-            if retrieved_digest is not None and retrieved_digest != record.envelope_sha256:
-                updated = record.with_changes(
-                    verification_status=STATUS_MISMATCH,
-                    consensus_timestamp=None,
-                    last_error="Retrieved HCS bytes differ from the locally recorded envelope",
-                )
-            else:
-                updated = record.with_changes(
-                    verification_status=STATUS_VERIFIED,
-                    consensus_timestamp=result.consensus_timestamp,
-                    retrieved_bytes_sha256=retrieved_digest or record.retrieved_bytes_sha256,
-                    verified_at=self._utc_now(),
-                    last_error=None,
-                )
-        elif result.status == STATUS_MISMATCH:
-            updated = record.with_changes(
-                verification_status=STATUS_MISMATCH,
-                consensus_timestamp=None,
-                last_error=sanitize_text(result.reason),
-            )
-        elif result.status == STATUS_FAILED:
-            updated = record.with_changes(
-                verification_status=STATUS_FAILED,
-                consensus_timestamp=None,
-                last_error=sanitize_text(result.reason) or "Mirror verification failed definitively",
-            )
-        else:
-            updated = record.with_changes(
-                verification_status=STATUS_SUBMITTED,
-                last_error=sanitize_text(result.reason) or "Mirror Node verification is still pending",
-            )
+        updated = self._apply_mirror_result(record, result)
         return self.store.upsert(updated)
 
     def recover_existing(
@@ -469,43 +522,7 @@ class HCSEvidenceService:
             expected_envelope_bytes=expected_bytes,
             expected_consensus_timestamp=lookup.consensus_timestamp,
         )
-        if result.status == STATUS_VERIFIED:
-            retrieved_digest = (
-                sha256_hex(getattr(result, "retrieved_bytes", None))
-                if getattr(result, "retrieved_bytes", None) is not None
-                else None
-            )
-            if retrieved_digest is not None and retrieved_digest != updated.envelope_sha256:
-                final = updated.with_changes(
-                    verification_status=STATUS_MISMATCH,
-                    consensus_timestamp=None,
-                    last_error="Retrieved HCS bytes differ from the locally recorded envelope",
-                )
-            else:
-                final = updated.with_changes(
-                    verification_status=STATUS_VERIFIED,
-                    consensus_timestamp=result.consensus_timestamp,
-                    retrieved_bytes_sha256=retrieved_digest or updated.retrieved_bytes_sha256,
-                    verified_at=self._utc_now(),
-                    last_error=None,
-                )
-        elif result.status == STATUS_MISMATCH:
-            final = updated.with_changes(
-                verification_status=STATUS_MISMATCH,
-                consensus_timestamp=None,
-                last_error=sanitize_text(result.reason),
-            )
-        elif result.status == STATUS_FAILED:
-            final = updated.with_changes(
-                verification_status=STATUS_FAILED,
-                consensus_timestamp=None,
-                last_error=sanitize_text(result.reason) or "Mirror verification failed definitively",
-            )
-        else:
-            final = updated.with_changes(
-                verification_status=STATUS_SUBMITTED,
-                last_error=sanitize_text(result.reason) or "Recovery verification is still pending",
-            )
+        final = self._apply_mirror_result(updated, result, context="Recovery verification")
         return self.store.upsert(final)
 
     def get_latest_evidence(self, incident_id: str) -> EvidenceRecord | None:
@@ -530,6 +547,8 @@ class HCSEvidenceService:
         except EvidenceContractError as exc:
             changed = record.with_changes(
                 verification_status=STATUS_MISMATCH,
+                verified_at=None,
+                verification_provenance=PROVENANCE_AUTHORITATIVE_MISMATCH,
                 last_error=sanitize_text(str(exc)),
             )
             return changed.to_public_record()
