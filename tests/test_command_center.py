@@ -8,23 +8,40 @@ engines. They do not start a Streamlit server and do not modify artifacts.
 
 from __future__ import annotations
 
+import tomllib
 import unittest
 from collections import Counter
+from pathlib import Path
 
 from demo.dashboard import (
+    ASSETS_DIR,
+    BRAND,
+    CONFIG_PATH,
     EVIDENCE_OPTIONAL_FIELDS,
     EVIDENCE_SCHEMA_VERSION,
     EVIDENCE_STATES,
+    FAVICON,
     HOSPITALS,
+    LOGO_ORIGINAL,
+    LOGO_SYMBOL,
+    LOGO_TRANSPARENT,
+    SHARED_CSS,
     STATUS_META,
     compute_scenario,
+    evidence_readiness_label,
     flagged_frame,
     hedera_evidence_for_date,
     hospital_frame,
+    hospital_network_status,
     human_status,
+    local_image_data_uri,
+    network_figure,
     normalize_evidence,
+    option_from_query,
     scenario_path,
     set_evidence_provider,
+    signal_progression_figure,
+    signal_progression_frame,
     summarize,
     timeseries_figure,
 )
@@ -251,6 +268,89 @@ class TestEvidenceReadiness(unittest.TestCase):
     def test_invalid_provider_is_rejected(self):
         with self.assertRaises(TypeError):
             set_evidence_provider("not callable")
+
+
+class TestPremiumVisualSystem(unittest.TestCase):
+    """Native theme and local branding must agree with the custom UI tokens."""
+
+    def test_native_theme_matches_design_tokens(self):
+        with CONFIG_PATH.open("rb") as handle:
+            config = tomllib.load(handle)
+        theme = config["theme"]
+        self.assertEqual(theme["primaryColor"], BRAND["cyan"])
+        self.assertEqual(theme["backgroundColor"], BRAND["app_bg"])
+        self.assertEqual(theme["secondaryBackgroundColor"], BRAND["surface"])
+        self.assertEqual(theme["textColor"], BRAND["text"])
+
+    def test_css_hides_deploy_control_and_styles_native_labels(self):
+        self.assertIn('[data-testid="stDeployButton"]', SHARED_CSS)
+        self.assertIn('[data-testid="stWidgetLabel"]', SHARED_CSS)
+        self.assertIn('div[data-testid="stCheckbox"] label', SHARED_CSS)
+        self.assertIn('.mu-workflow { grid-template-columns:1fr; }', SHARED_CSS)
+
+    def test_branding_assets_are_local_repository_paths(self):
+        for asset in (LOGO_ORIGINAL, LOGO_TRANSPARENT, LOGO_SYMBOL, FAVICON):
+            with self.subTest(asset=asset):
+                self.assertEqual(asset.parent, ASSETS_DIR)
+                self.assertNotIn("http", str(asset))
+
+    def test_missing_local_asset_has_no_invented_data_uri(self):
+        self.assertIsNone(local_image_data_uri(Path("__missing_monitus_asset__.png")))
+
+    def test_query_preselect_only_accepts_known_options(self):
+        options = ("Overview", "Hospital Network")
+        self.assertEqual(option_from_query("Overview", options, "Hospital Network"), "Overview")
+        self.assertEqual(option_from_query("unknown", options, "Hospital Network"), "Hospital Network")
+        self.assertEqual(option_from_query(None, options, "Hospital Network"), "Hospital Network")
+
+    def test_readiness_indicator_reflects_provider_state_only(self):
+        set_evidence_provider(None)
+        self.assertEqual(evidence_readiness_label(), "Hedera integration pending")
+
+
+class TestCrossHospitalOverview(unittest.TestCase):
+    """New overview visuals must use only computed regional/detector output."""
+
+    def test_network_status_uses_real_flagged_and_review_days(self):
+        data = compute_scenario("regional_outbreak")
+        status = hospital_network_status(
+            data["individual"], data["assessments"]
+        )
+        self.assertEqual(set(status), set(HOSPITALS))
+        self.assertEqual(status["HOSP_TUN"]["tone"], "critical")
+        self.assertEqual(status["HOSP_SOU"]["tone"], "critical")
+        self.assertEqual(status["HOSP_SFX"]["tone"], "ok")
+        self.assertEqual(status["HOSP_SFX"]["flags"], 0)
+
+    def test_signal_progression_uses_regional_reports(self):
+        data = compute_scenario("regional_outbreak")
+        reports = data["regional_reports"]
+        frame = signal_progression_frame(reports)
+        self.assertEqual(len(frame), len(reports))
+        self.assertEqual(
+            int((frame["Supporting sites"] >= 2).sum()),
+            sum(1 for item in reports if item["regional_signal"]),
+        )
+        figure = signal_progression_figure(reports)
+        self.assertEqual(len(figure.data), 1)
+        self.assertEqual(len(figure.data[0].x), len(reports))
+
+    def test_network_figure_connects_only_shared_flagged_dates(self):
+        individual = compute_scenario("regional_outbreak")["individual"]
+        figure = network_figure(individual, [])
+        self.assertGreater(len(figure.data), 1)
+        labels = set()
+        for trace in figure.data:
+            if isinstance(trace.text, (list, tuple)):
+                labels.update(trace.text)
+        self.assertIn("Tunis", labels)
+
+    def test_normal_scenario_has_no_critical_network_nodes(self):
+        data = compute_scenario("normal")
+        status = hospital_network_status(
+            data["individual"], data["assessments"]
+        )
+        self.assertTrue(all(item["tone"] == "ok" for item in status.values()))
 
 
 if __name__ == "__main__":
