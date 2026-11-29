@@ -250,3 +250,15 @@ Validation navigateur avec Playwright et Chrome local sur 1440×900, 1250×875, 
 Le fichier officiel `monitus_logo.jpg` annoncé n'était toujours pas présent dans le dépôt au moment de la validation. Le code utilise donc des actifs locaux s'ils existent et un repli typographique « M » + wordmark sans URL externe ; aucun logo officiel n'a été redessiné ni fabriqué. Les dérivés transparents, le symbole et le favicon devront être générés depuis le fichier source réel quand il sera ajouté. Incertitude : l'apparence exacte du logo et la zone de recadrage du symbole ne peuvent pas être validées sans ce fichier.
 
 Aucune modification des détecteurs, des CSV synthétiques, de l'API, de la branche FIRAS ou de la PR #2. Aucune donnée patient ni secret introduit.
+
+## 29 novembre 2026 — CHAHD-03A : intégration officielle du logo
+
+Le chemin Bureau résolu par PowerShell est `C:\Users\Chahd\Desktop`. Le fichier source officiel a été trouvé dans `C:\Users\Chahd\Desktop\MONITUS\monitus_logo.jpg` (1254×1254, JPG, 50 239 octets, SHA-256 `b9bfb687d5149ad377e0eaef6cf6b574fd324246b07276b942a36d53faccca94`). Une copie identique avait été déposée à la racine du dépôt actif ; après vérification des trois empreintes, seule la copie du dépôt a été déplacée vers `assets\branding`, sans toucher au fichier du Bureau.
+
+Quatre actifs sont maintenant versionnés dans `assets\branding` : le JPG original inchangé, `monitus_logo_transparent.png` (1191×862, RGBA), `monitus_symbol.png` (938×657, RGBA) et `favicon.png` (256×256, RGBA). Le fond blanc du JPG a été retiré en estimant l'alpha depuis la distance au blanc puis en défaisant le mat blanc des pixels anti-aliasés. Le contrôle de composition sur le fond `#0B1422` donne 0 pixel de bord proche du blanc, donc pas de halo blanc visible.Les recadrages sont basés sur les zones mesurées dans l'image source : symbole M en haut, wordmark en bas. Aucune proportion, déformation ni dégradation du dégradé cyan-bleu n'a été introduite.
+
+Une vérification dans l'application réelle a montré que les deux images `MONITUS symbol` sont des URI de données PNG locales (938×657 en source, affichées 32×32 dans la barre latérale et 28×28 dans l'en-tête), que le coin des images est transparent, que le wordmark reste blanc et qu'aucune URL externe n'est utilisée. Elle a aussi révélé un bug réel : la variable `--mu-blue` n'était pas injectée dans le CSS, donc le fond bleu prévu derrière le symbole était transparent. L'ajout de cette variable donne maintenant `rgb(0, 92, 152)` pour les deux conteneurs.
+
+Suite complète après intégration : 168 tests exécutés, 168 réussis, 0 échec, 0 erreur, 0 ignoré, code de sortie 0. Dix captures finales ont été créées dans `C:\Users\Chahd\AppData\Local\Temp\opencode\monitus-qa-v3\` : cinq sections en 1440×900 et cinq en 1440×1600 pour le contenu sous la ligne de flottaison. Aucun débordement, titre coupé ni erreur console. Les captures précédentes restent intactes.
+
+Aucune modification des moteurs de détection, de la sémantique des preuves, des fichiers FIRAS, de master ou de la PR #2. Aucune donnée patient ni secret introduit. L'acceptation visuelle humaine finale reste à faire.

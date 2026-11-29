@@ -903,6 +903,7 @@ def inject_styles() -> None:
         f"--mu-{name}:{value};"
         for name, value in {
             "navy": BRAND["navy"],
+            "blue": BRAND["blue"],
             "bg": BRAND["app_bg"],
             "surface": BRAND["surface"],
             "text": BRAND["text"],

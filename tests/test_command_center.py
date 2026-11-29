@@ -13,6 +13,8 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
+from PIL import Image
+
 from demo.dashboard import (
     ASSETS_DIR,
     BRAND,
@@ -293,6 +295,23 @@ class TestPremiumVisualSystem(unittest.TestCase):
             with self.subTest(asset=asset):
                 self.assertEqual(asset.parent, ASSETS_DIR)
                 self.assertNotIn("http", str(asset))
+
+    def test_official_branding_assets_are_present_and_valid(self):
+        expected = {
+            LOGO_ORIGINAL: ((1254, 1254), "RGB"),
+            LOGO_TRANSPARENT: ((1191, 862), "RGBA"),
+            LOGO_SYMBOL: ((938, 657), "RGBA"),
+            FAVICON: ((256, 256), "RGBA"),
+        }
+        for path, (size, mode) in expected.items():
+            with self.subTest(asset=path.name):
+                self.assertTrue(path.is_file())
+                with Image.open(path) as image:
+                    self.assertEqual(image.size, size)
+                    self.assertEqual(image.mode, mode)
+                    image.verify()
+        with Image.open(LOGO_SYMBOL) as symbol:
+            self.assertEqual(symbol.getpixel((0, 0))[3], 0)
 
     def test_missing_local_asset_has_no_invented_data_uri(self):
         self.assertIsNone(local_image_data_uri(Path("__missing_monitus_asset__.png")))
