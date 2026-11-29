@@ -27,6 +27,7 @@ def real_record(material: object, **changes: object) -> EvidenceRecord:
         "sequence_number": 1,
         "consensus_timestamp": None,
         "payload_hash": material.payload_hash,  # type: ignore[attr-defined]
+        "submitted_bytes_sha256": material.envelope_sha256,  # type: ignore[attr-defined]
         "verification_status": "submitted",
         "source": "hedera_testnet",
         "incident_id": "SYN-INC-PERSIST",

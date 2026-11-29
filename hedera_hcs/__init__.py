@@ -35,6 +35,7 @@ from .evidence import (
     VERIFICATION_STATUSES,
     EvidenceRecord,
 )
+from .normalize import NormalizationError, NormalizedAssessment, incident_from_assessment
 from .service import (
     DuplicateSubmissionError,
     HCSEvidenceService,
@@ -50,6 +51,8 @@ __all__ = [
     "HCSEvidenceServiceError",
     "DuplicateSubmissionError",
     "INCIDENT_SCHEMA_VERSION",
+    "NormalizationError",
+    "NormalizedAssessment",
     "REQUIRED_EVIDENCE_FIELDS",
     "SOURCE_HEDERA_TESTNET",
     "SOURCE_OFFLINE_SIMULATION",
@@ -64,6 +67,7 @@ __all__ = [
     "build_envelope_bytes",
     "canonical_incident",
     "canonical_json_bytes",
+    "incident_from_assessment",
     "parse_envelope",
     "sha256_hex",
 ]

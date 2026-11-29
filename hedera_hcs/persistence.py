@@ -59,7 +59,9 @@ class EvidenceStore:
 
     def _write_unlocked(self, document: dict[str, Any]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        payload = json.dumps(document, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+        # Do not sort keys: canonical payload/envelope byte order is part of the
+        # evidence contract and must survive a store/reload cycle unchanged.
+        payload = json.dumps(document, ensure_ascii=False, indent=2) + "\n"
         fd, tmp_name = tempfile.mkstemp(prefix="evidence-", suffix=".json", dir=self.path.parent)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -97,8 +99,19 @@ class EvidenceStore:
             return record
         return None
 
+    @staticmethod
+    def _source_priority(record: EvidenceRecord) -> int:
+        """Rank genuine Hedera records above simulations for retrieval."""
+        return 2 if record.source == "hedera_testnet" else 1
+
     def get_latest(self, incident_id: str, payload_hash: str | None = None) -> EvidenceRecord | None:
-        """Return the highest local version for an incident or payload hash."""
+        """Return the preferred record for an incident or payload hash.
+
+        Genuine Hedera records always outrank offline simulations, regardless of
+        which version was created last. Within the same source, the highest
+        evidence version wins. All versions remain independently retrievable
+        through :meth:`get` and :meth:`list_records`.
+        """
         matches = [
             record
             for record in self.list_records()
@@ -107,7 +120,9 @@ class EvidenceStore:
         ]
         if not matches:
             return None
-        return max(matches, key=lambda record: record.evidence_version)
+        best_priority = max(self._source_priority(record) for record in matches)
+        candidates = [record for record in matches if self._source_priority(record) == best_priority]
+        return max(candidates, key=lambda record: record.evidence_version)
 
     def has_real_submission(self, incident_id: str, payload_hash: str) -> bool:
         """Return whether a real Hedera transaction was already attempted."""

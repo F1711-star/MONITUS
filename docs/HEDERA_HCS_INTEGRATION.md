@@ -1,27 +1,32 @@
 # MONITUS Hedera Consensus Service (HCS) integration
 
 This document describes the implemented HCS evidence layer, how to reproduce
-the demonstrations from a fresh clone, and how the CH AHD Command Center should
+the demonstrations from a fresh clone, and how a future Command Center should
 consume evidence without implementing Hedera-specific logic.
 
-**Status of this sprint:** offline implementation and automated tests are ready.
-Genuine Hedera testnet execution was **NOT EXECUTED** because credentials, an
-authorized topic and explicit write authorization were not provided. No
-transaction ID, topic ID, sequence number or consensus timestamp in this
-document should be treated as observed on Hedera unless the operator has
-actually run the authorized commands below.
+**Status of Sprint 02:** genuine Hedera **testnet** execution was performed with
+narrow authorization. One dedicated topic was created, exactly one synthetic
+evidence envelope was submitted, and the result was independently verified with
+the Mirror Node REST API in fresh processes. A sanitized public artifact is at
+`docs/evidence/hedera-testnet-proof.json`.
+
+No mainnet or previewnet transaction was created. No smart contract, wallet or
+deployment was involved. No real patient data, private key, PR creation, merge
+or dashboard modification was part of this sprint. The dashboard contract below
+remains **PROPOSED** until the consuming team confirms it.
 
 ## 1. Architecture and module responsibilities
 
 The blockchain layer is a Python package independent of Streamlit. MONITUS is
 already Python-first (`ai_service/`, `scripts/`, `tests/`), so a separate Node.js
-service would add infrastructure without improving the interface. The
-instructor repository uses Node `@hiero-ledger/sdk`; this implementation uses
-the authoritative Python SDK `hiero-sdk-python` and keeps a clean programmatic
+service would add infrastructure without improving the interface. The instructor
+repository uses Node `@hiero-ledger/sdk`; this implementation uses the
+authoritative Python SDK `hiero-sdk-python` and keeps a clean programmatic
 facade.
 
 ```text
-AI incident (synthetic)
+AI assessment (synthetic or anonymized)
+  -> hedera_hcs.normalize.incident_from_assessment (explicit identity fields)
   -> hedera_hcs.canonical.canonical_incident
   -> deterministic canonical payload + SHA-256 payload_hash
   -> minimal HCS envelope {"schema_version","incident_id","hash_algorithm","payload_hash"}
@@ -30,19 +35,22 @@ AI incident (synthetic)
   -> hedera_hcs.mirror.MirrorNodeVerifier.verify (read-only)
   -> hedera_hcs.evidence.EvidenceRecord
   -> hedera_hcs.persistence.EvidenceStore
-  -> CH AHD calls HCSEvidenceService.get_evidence_dict(incident_id)
+  -> consumer calls HCSEvidenceService.get_evidence_dict(incident_id)
 ```
 
 | Module | Responsibility |
 |---|---|
 | `hedera_hcs/canonical.py` | Strict incident validation, canonical JSON bytes, payload hash, minimal HCS envelope, strict envelope parser. |
-| `hedera_hcs/evidence.py` | Stable seven-field dashboard contract and status/source validation. |
+| `hedera_hcs/normalize.py` | Maps real MONITUS assessment fields without inventing incident ID, scenario or upstream digest; reports unanchored fields. |
+| `hedera_hcs/evidence.py` | Stable dashboard contract and strict status/source validation. |
 | `hedera_hcs/offline.py` | Explicit no-network simulation; never creates real Hedera metadata. |
-| `hedera_hcs/testnet.py` | Lazy SDK loading, testnet-only client, env configuration, opt-in submission, receipt extraction, explicit topic creation. |
-| `hedera_hcs/mirror.py` | Exact topic/sequence retrieval, base64 decode, schema/byte/hash comparison, bounded retries, authoritative consensus timestamp. |
-| `hedera_hcs/persistence.py` | Atomic local JSON storage, lifecycle transitions, duplicate protection, evidence versions. |
-| `hedera_hcs/service.py` | Facade used by demos and the future Command Center. |
-| `scripts/hedera_hcs_demo.py` | CLI for offline, authorized testnet, verification-only and tamper demonstrations. |
+| `hedera_hcs/testnet.py` | Lazy SDK loading, testnet-only client, explicit private-key parser selection, opt-in submission, receipts, account checks and topic creation. |
+| `hedera_hcs/mirror.py` | Exact topic/sequence retrieval, base64 decode, schema/byte/hash comparison, bounded retries, consensus timestamp, transaction/timestamp correlation and topic/account metadata. |
+| `hedera_hcs/persistence.py` | Atomic local JSON storage, canonical key order preservation, duplicate protection, versioning and source priority. |
+| `hedera_hcs/service.py` | Facade for normalization, submission, verification, recovery and retrieval. |
+| `scripts/hedera_hcs_demo.py` | CLI for offline, authorized testnet, verification-only, recovery, tamper and topic-creation demonstrations. |
+| `scripts/hedera_sdk_runtime_check.py` | No-write validation of the pinned SDK API surface. |
+| `scripts/hedera_account_check.py` | Read-only account check with Mirror Node fallback plus optional topic check. |
 
 ## 2. Why HCS, and what it proves
 
@@ -55,19 +63,22 @@ HCS proves:
 - the exact envelope bytes were accepted in a specific topic and sequence;
 - the consensus ordering and authoritative timestamp of that message;
 - that the anchored payload hash in the envelope matches a local canonical
-  incident hash.
+  incident hash;
+- through Mirror transaction correlation, that a specific transaction ID led to
+  that exact topic message.
 
 HCS does **not** prove:
 
 - that an AI prediction is medically correct;
 - that an outbreak was confirmed;
-- that the upstream hospital data was accurate;
-- that an incident contains no false positives.
+- that upstream hospital data was accurate;
+- that an incident contains no false positives;
+- that a non-anchored assessment field was covered by the hash.
 
 Only the minimal hash-anchor envelope is public. The canonical incident payload,
 hospital IDs, upstream digest and clinical context remain local. No patient
 names, patient IDs, medical records, diagnoses, raw clinical observations,
-credentials or real outbreak information are submitted.
+credentials or real outbreak information were submitted.
 
 ## 3. Installation and versions
 
@@ -80,6 +91,14 @@ source .venv/bin/activate
 python3 -m pip install --upgrade pip
 ```
 
+On Windows PowerShell:
+
+```powershell
+cd "C:\Users\doudaa\Documents\MONITUS\.worktrees\hedera-hcs"
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+```
+
 Offline mode and all normal automated tests require no Hedera package. For the
 real testnet adapter only:
 
@@ -87,12 +106,18 @@ real testnet adapter only:
 python3 -m pip install -r requirements-hedera.txt
 ```
 
+PowerShell equivalent:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-hedera.txt
+```
+
 Pinned dependency:
 
 - `hiero-sdk-python==0.3.0` (PyPI package `hiero-sdk-python`; authoritative
   repository <https://github.com/hiero-ledger/hiero-sdk-python>).
-- Python 3.11+ is recommended by the SDK README. The worktree was verified with
-  Python 3.13.7.
+- The runtime check in this worktree reported SDK `0.3.0` on Python `3.13.7`,
+  with `writes_executed=false` and `status=ok`.
 - The instructor reference (<https://github.com/ChahtourAla/Hedera_Dev>) uses
   Node `@hiero-ledger/sdk` `^2.90.0` and `dotenv` `^16.4.5`. Its pattern was
   reviewed for conventions; credentials and implementation were not copied.
@@ -109,20 +134,29 @@ Copy the safe template and edit the local copy only:
 cp .env.example .env
 ```
 
+PowerShell equivalent:
+
+```powershell
+Copy-Item .env.example .env
+```
+
 `.env`, `*.env`, `*.key`, `*.pem` and `secrets/` are ignored by Git;
-`.env.example` contains placeholders only.
+`.env.example` contains placeholders only. In this worktree, `.env` was checked
+as ignored, untracked and mode `600 firas:firas`. Its private key was never
+printed, logged or committed, and `TestnetConfig.__repr__` redacts it.
 
 | Variable | Meaning |
 |---|---|
 | `HEDERA_NETWORK` | Must be `testnet`. `mainnet` and `previewnet` are rejected. |
 | `HEDERA_ACCOUNT_ID` | Operator account ID, e.g. `0.0.xxxxx`. |
 | `HEDERA_PRIVATE_KEY` | Operator private key. Never print, commit or paste into a report. |
+| `HEDERA_PRIVATE_KEY_TYPE` | Optional but recommended: `ed25519`, `ecdsa` or `der`. Use `ecdsa` for a 32-byte hex key that belongs to an ECDSA account. |
 | `HEDERA_TOPIC_ID` | Existing HCS topic, e.g. `0.0.xxxxx`. |
 | `HEDERA_MIRROR_NODE_URL` | Default `https://testnet.mirrornode.hedera.com`; mainnet URLs are rejected. |
 
 `OPERATOR_ID` and `OPERATOR_KEY` are accepted as compatibility aliases. Process
-environment takes precedence over `.env`. `TestnetConfig.__repr__` redacts the
-private key, and submission exception text redacts a configured private key.
+environment takes precedence over `.env`. Invalid key types are rejected before
+the SDK is loaded. Submission exception text redacts a configured private key.
 
 Credentials alone never cause a write. Every network-writing command requires
 its explicit flag (`--allow-submit` or `--allow-topic-create`).
@@ -135,88 +169,144 @@ then run:
 
 ```bash
 cd "/home/firas/2 FIRAS/ISIMM/Projects/MONITUS/.worktrees/hedera-hcs"
-source .venv/bin/activate
 export PYTHONPATH="$PWD"
-python3 scripts/hedera_hcs_demo.py create-topic --allow-topic-create
+.venv/bin/python scripts/hedera_hcs_demo.py create-topic --allow-topic-create
+```
+
+PowerShell equivalent:
+
+```powershell
+$env:PYTHONPATH = (Get-Location).Path
+.\.venv\Scripts\python.exe scripts\hedera_hcs_demo.py create-topic --allow-topic-create
 ```
 
 The command prints only the resulting public topic ID and transaction ID. Set
-`HEDERA_TOPIC_ID` in `.env` to the printed topic before submitting. Topic
-creation was **NOT EXECUTED** in this sprint.
+`HEDERA_TOPIC_ID` in `.env` to the printed topic before submitting.
+
+During this sprint, the first topic-creation attempt failed with
+`INVALID_SIGNATURE (7)`: the account key is ECDSA, but the generic SDK parser
+treated the ambiguous 32-byte key as Ed25519. After adding explicit
+`HEDERA_PRIVATE_KEY_TYPE=ecdsa` and using the SDK's explicit ECDSA parser, one
+dedicated topic was created successfully:
+
+- topic ID: `0.0.11662667`;
+- creation transaction: `0.0.10621505@1795960582.228306293`;
+- created timestamp: `1795960590.589363104`;
+- Mirror Node confirmed `deleted=false`, `admin_key_present=true` and
+  `submit_key_present=true`.
+
+The operator public key is both admin key and submit key. This is suitable for
+the controlled demo but does **not** restrict publishing to a separate
+publisher key. Do not create another topic for this sprint.
 
 ## 6. Demonstration commands
 
-All commands are run from the worktree root.
+All commands are run from the worktree root. Use the dedicated ignored store
+`data/hedera/evidence-sprint02.json` for the genuine Sprint 02 record; the older
+`data/hedera/evidence.json` was left untouched.
 
 ### A. Offline demonstration
 
 No credentials, internet access, SDK install or HBAR required.
 
 ```bash
-cd "/home/firas/2 FIRAS/ISIMM/Projects/MONITUS/.worktrees/hedera-hcs"
 export PYTHONPATH="$PWD"
-python3 scripts/hedera_hcs_demo.py offline \
-  --incident data/synthetic/hedera_incident.json
+.venv/bin/python scripts/hedera_hcs_demo.py \
+  --store /tmp/opencode/monitus-sprint02/evidence.json \
+  offline --incident data/synthetic/hedera_incident.json
 ```
 
-This creates canonical evidence, computes the SHA-256 payload hash, creates a
-persisted `offline_simulation` record with all real Hedera metadata as `null`,
-and prints structured JSON. Running it twice on the same fixture is
-deterministic.
+PowerShell equivalent:
 
-### B. Authorized testnet demonstration
+```powershell
+$env:PYTHONPATH = (Get-Location).Path
+.\.venv\Scripts\python.exe scripts\hedera_hcs_demo.py offline `
+  --incident data\synthetic\hedera_incident.json
+```
 
-Do **not** run this unless the operator owns the credentials, has an authorized
-topic and explicitly accepts a small testnet HBAR spend.
+Observed result: payload hash
+`814052a9744f80e7ad848d613c476d6a505b24be55c1623dc2c2aff88c312611`, envelope
+hash `409ce8a5f1f3f130778aa89db998d4fd900d19c96cd7ba2b88384016aee46d23`,
+status `simulated`, source `offline_simulation`, and all real Hedera metadata
+`null`.
+
+### A2. SDK and read-only account checks
+
+These commands perform no writes:
 
 ```bash
-cd "/home/firas/2 FIRAS/ISIMM/Projects/MONITUS/.worktrees/hedera-hcs"
-source .venv/bin/activate
-export PYTHONPATH="$PWD"
-cp .env.example .env    # only if .env does not already exist
-# Edit .env with the authorized testnet account, private key and topic ID.
-python3 scripts/hedera_hcs_demo.py submit \
-  --incident data/synthetic/hedera_incident.json \
-  --allow-submit
+.venv/bin/python scripts/hedera_sdk_runtime_check.py
+.venv/bin/python scripts/hedera_account_check.py
 ```
 
-The command submits only the minimal envelope, stores the receipt state as
-`submitted` (not `verified`), and prints the evidence record. Independent
-verification is the next command. Removing `--allow-submit` causes a recorded
-real failure and no network call.
+The SDK balance query returned `BUSY (12)` repeatedly, so the account script
+used the documented read-only Mirror Node account endpoint as fallback. It
+confirmed account `0.0.10621505` with balance `1000.0 HBAR` before topic
+creation and `999.41584995 HBAR` afterwards. Both results reported
+`writes_executed=false`.
+
+### B. Authorized testnet demonstration (historical)
+
+Do **not** re-run this against the Sprint 02 store: duplicate protection blocks
+the same payload because a real transaction already exists. This is the command
+that was executed once for the authorized test:
+
+```bash
+export PYTHONPATH="$PWD"
+.venv/bin/python scripts/hedera_hcs_demo.py \
+  --store data/hedera/evidence-sprint02.json \
+  submit --allow-submit
+```
+
+It submitted only the minimal envelope and stored the receipt state as
+`submitted`, not `verified`. The observed transaction was
+`0.0.10621505@1795960683.205219030`; the topic was `0.0.11662667` and the
+sequence number was `1`. Removing `--allow-submit` produces an
+`AuthorizationError` before persistence or network activity.
 
 ### C. Verification-only demonstration
 
 This performs a read-only Mirror Node request and never publishes another
-message. Credentials are not required.
+message. No private key is needed for verification.
 
 ```bash
-python3 scripts/hedera_hcs_demo.py verify \
-  --incident-id SYN-INC-2026-11-29-REGIONAL-001 \
-  --payload-hash 93f6fd798e77bf1c5d7e42f52264787ffb06ba7949afea1909f6101a412572c5
+export PYTHONPATH="$PWD"
+.venv/bin/python scripts/hedera_hcs_demo.py \
+  --store data/hedera/evidence-sprint02.json \
+  verify --incident-id SYN-INC-2026-11-29-REGIONAL-001
 ```
 
-For a genuine testnet run, use the `payload_hash` printed by the actual
-`submit` command. If only one version exists, `--payload-hash` may be omitted:
+Observed result: status `verified`, consensus timestamp
+`1795960689.289430104`, sequence `1`. It was repeated in a fresh process with
+the same result. Temporary 404/429/timeouts are retried with a fixed bound and
+remain recoverable `submitted` state; an anchored hash mismatch becomes
+`mismatch`.
+
+### C2. Receipt recovery without resubmission
 
 ```bash
-python3 scripts/hedera_hcs_demo.py verify \
-  --incident-id SYN-INC-2026-11-29-REGIONAL-001
+.venv/bin/python scripts/hedera_hcs_demo.py \
+  --store data/hedera/evidence-sprint02.json \
+  recover --incident-id SYN-INC-2026-11-29-REGIONAL-001
 ```
 
-Temporary 404/429/timeouts are retried with a fixed bound and remain
-recoverable `submitted` state; an anchored hash mismatch becomes `mismatch`.
+This queried the original transaction ID, correlated the Mirror transaction and
+timestamp-to-message record, and verified the exact bytes without generating a
+new transaction. If the receipt is uncertain, the record stays `submitted` with
+an explicit "do not resubmit" note.
 
 ### D. Tamper demonstration
 
 ```bash
-python3 scripts/hedera_hcs_demo.py tamper \
-  --incident data/synthetic/hedera_incident.json \
-  --incident-id SYN-INC-2026-11-29-REGIONAL-001
+.venv/bin/python scripts/hedera_hcs_demo.py \
+  --store data/hedera/evidence-sprint02.json \
+  tamper --incident-id SYN-INC-2026-11-29-REGIONAL-001
 ```
 
 A local copy is modified, re-hashed and compared with the anchored hash. The
-tampered copy is never submitted.
+tampered copy is never submitted. Observed tampered payload hash:
+`d589d48af951f3e95a7f6871b7cf36a496eee5b5d2fd0b55abdca7fe01bbfd27`, with
+`matches_anchored_hash=false` and `published=false`.
 
 ## 7. Evidence contract
 
@@ -235,6 +325,11 @@ The stable field names and semantics are:
 Additional internal fields: `incident_id`, `evidence_version`,
 `upstream_evidence_hash`, `envelope`, `envelope_sha256`,
 `submitted_bytes_sha256`, `canonical_payload`, `last_error`.
+
+`submitted_bytes_sha256` is `null` for offline simulations and unset before a
+real write attempt. It is set when a transaction ID is captured, before
+execution, so an uncertain attempt can be reconciled later without resubmitting.
+A real record with a transaction ID is invalid without this digest.
 
 ### Illustrative JSON examples
 
@@ -339,7 +434,10 @@ Hedera and must not be copied into a verification claim.
 }
 ```
 
-## 8. Canonicalization and hash specification
+The real verified record is in `docs/evidence/hedera-testnet-proof.json`, not in
+these illustrative examples.
+
+## 8. Canonicalization and assessment normalization
 
 Accepted incident input keys are:
 
@@ -383,24 +481,56 @@ Three digests are distinct:
 There is no circular hash: the canonical payload contains the upstream digest
 only, never its own `payload_hash` or envelope hash.
 
-## 9. Persistence and lifecycle
+Real MONITUS assessments expose `date`, `status` and `supporting_hospitals`,
+but do not expose a stable incident ID, scenario, upstream digest or `sim_id`
+anchoring. `hedera_hcs.normalize.incident_from_assessment` therefore requires
+the caller to supply `incident_id` and `scenario`, copies an upstream digest only
+if present in the assessment or explicitly supplied, rejects
+`confirmed_outbreak=True`, and returns `anchored_fields` plus
+`unanchored_fields`. Example:
 
-Default store: `data/hedera/evidence.json` (git-ignored). It is a small atomic
-JSON document, not a database. Writes use a temporary file plus `os.replace`,
-and a corrupt or unknown-schema file raises an error instead of being silently
-overwritten.
+```python
+from hedera_hcs import HCSEvidenceService
+
+assessment = {
+    "date": "2026-11-29",
+    "status": "REGIONAL_SIGNAL_REQUIRES_REVIEW",
+    "supporting_hospitals": ["SYN-HOSP-B", "SYN-HOSP-A"],
+    "explanation": "synthetic regional signal",
+}
+normalized = HCSEvidenceService.normalize_assessment(
+    assessment,
+    incident_id="SYN-INC-FROM-ASSESSMENT",
+    scenario="regional_outbreak",
+)
+print(normalized.to_dict())
+```
+
+`explanation` and similar fields are reported as unanchored; they are not
+silently discarded and are not covered by the HCS hash.
+
+## 9. Persistence, recovery and lifecycle
+
+Default store: `data/hedera/evidence.json` (git-ignored). The genuine Sprint 02
+store is `data/hedera/evidence-sprint02.json` (also git-ignored). It is a small
+atomic JSON document, not a database. Writes use a temporary file plus
+`os.replace`, and a corrupt or unknown-schema file raises an error instead of
+being silently overwritten. JSON keys are **not** sorted on write, because the
+canonical payload/envelope order is part of the byte-level evidence contract.
 
 Record identity is `(incident_id, payload_hash, evidence_version)`. The version
 increments for every new evidence material, so a changed incident produces a
-new evidence version while the old one remains retrievable.
+new evidence version while the old one remains retrievable. Genuine Hedera
+records outrank offline simulations when retrieving the "latest" evidence,
+regardless of version; all versions remain independently retrievable.
 
 Lifecycle:
 
 ```text
 pending -> submitted -> verified
-                     -> mismatch
-                     -> submitted (temporary Mirror Node problem; retryable)
-     -> failed (config, authorization or definitive submission failure)
+                      -> mismatch
+                      -> submitted (temporary Mirror Node problem; retryable)
+      -> failed (config, authorization or definitive submission failure)
 offline_simulation -> simulated (never enters the real lifecycle)
 ```
 
@@ -415,11 +545,19 @@ Recovery after restart uses the same store path:
 
 ```python
 from hedera_hcs import HCSEvidenceService
+from hedera_hcs.persistence import EvidenceStore
 
-service = HCSEvidenceService()  # or EvidenceStore("/absolute/path/evidence.json")
+service = HCSEvidenceService(
+    store=EvidenceStore("data/hedera/evidence-sprint02.json")
+)
 record = service.get_latest_evidence("SYN-INC-2026-11-29-REGIONAL-001")
 data = service.get_evidence_dict("SYN-INC-2026-11-29-REGIONAL-001")
 ```
+
+`recover_existing` queries the original receipt and requires Mirror transaction
+and timestamp correlation before upgrading to `verified`. It never creates a
+new transaction. During this sprint it verified the same transaction
+`0.0.10621505@1795960683.205219030` without a new HCS write.
 
 ## 10. Error handling
 
@@ -427,13 +565,16 @@ data = service.get_evidence_dict("SYN-INC-2026-11-29-REGIONAL-001")
 |---|---|
 | Missing credentials/topic | Real `failed` record with clear variable names; no client created. |
 | `HEDERA_NETWORK=mainnet` or mainnet mirror URL | `ConfigurationError`; no SDK/client created. |
-| Write without `--allow-submit` | `AuthorizationError`; real `failed` record; no SDK loaded. |
+| Invalid `HEDERA_PRIVATE_KEY_TYPE` | `ConfigurationError`; no SDK/client created. |
+| ECDSA key parsed as Ed25519 | `INVALID_SIGNATURE (7)` precheck failure; fixed by explicit `ecdsa` parser. |
+| Write without `--allow-submit` | `AuthorizationError`; no persistence or network call. |
 | Topic creation without `--allow-topic-create` | `AuthorizationError`; no network call. |
+| SDK account query `BUSY (12)` | Read-only Mirror Node account endpoint used as fallback in the account-check script. |
 | Non-success receipt | `failed` record with status detail; never `verified`. |
 | Exception after transaction ID captured | `submitted` unresolved record; automatic resubmission blocked. |
 | Mirror 404 / 429 / 5xx / timeout / malformed JSON | Bounded retry; after exhaustion `submitted` with reason, not `mismatch`. |
-| Wrong topic/sequence, noncanonical bytes, wrong incident or anchored hash | `mismatch`. |
-| Invalid base64 or invalid consensus timestamp | `failed` verification result; never `verified`. |
+| Wrong topic/sequence/timestamp, noncanonical bytes, wrong incident or anchored hash | `mismatch`. |
+| Invalid base64 | `failed` verification result; never `verified`. |
 | Corrupt local store | `EvidenceStoreError`; existing file is not overwritten. |
 
 ## 11. Tests
@@ -446,21 +587,46 @@ default.
 cd "/home/firas/2 FIRAS/ISIMM/Projects/MONITUS/.worktrees/hedera-hcs"
 export PYTHONPATH="$PWD"
 
-# New Hedera tests only
-python3 -m unittest discover -s tests -p 'test_hedera_*.py' -v
+# New Hedera tests only, with the branch-local SDK environment
+.venv/bin/python -m unittest discover -s tests -p 'test_hedera_*.py' -v
 
-# Complete repository suite
-python3 -m unittest discover -s tests -p 'test_*.py' -v
+# Complete repository suite, with the existing project dependency environment
+/home/firas/2\ FIRAS/ISIMM/Projects/MONITUS/.venv/bin/python \
+  -m unittest discover -s tests -p 'test_*.py' -v
 ```
+
+PowerShell equivalents:
+
+```powershell
+$env:PYTHONPATH = (Get-Location).Path
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p 'test_hedera_*.py' -v
+& "C:\Users\doudaa\Documents\MONITUS\.venv\Scripts\python.exe" -m unittest discover -s tests -p 'test_*.py' -v
+```
+
+Observed Sprint 02 results:
+
+- Hedera suite in the branch-local `.venv`: `Ran 65 tests`, `OK (skipped=1)`
+  — 64 passed, 0 failed, 0 errors, 1 intentional real-testnet skip.
+- Complete repository suite in the existing project `.venv`: `Ran 203 tests`,
+  `OK (skipped=1)` — 202 passed, 0 failed, 0 errors, 1 skipped.
+
+Environment note: the branch-local `.venv` intentionally contains only the
+pinned Hedera SDK, so running the full suite there found 203 tests with 1 failure
+(`ModuleNotFoundError: No module named 'pandas'`). No unrelated dependency was
+installed to change that. The project `.venv` already has the dashboard
+dependencies and produced the green full-suite result above.
 
 Only with explicit authorization and credentials:
 
 ```bash
 MONITUS_RUN_REAL_HEDERA_TEST=1 MONITUS_ALLOW_HCS_WRITE=1 \
-python3 -m unittest tests.test_hedera_real_testnet_optin -v
+.venv/bin/python -m unittest tests.test_hedera_real_testnet_optin -v
 ```
 
-## 12. CH AHD handoff
+This opt-in test was not executed in Sprint 02; the authorized flow used the
+separate CLI commands with explicit flags.
+
+## 12. Consumer handoff
 
 The dashboard should not import `hiero_sdk_python` or call the network. It only
 needs the facade and an incident ID:
@@ -478,21 +644,46 @@ else:
 ```
 
 Required input structure for creating evidence is the canonical incident object
-in `data/synthetic/hedera_incident.json`. For a real incident, CH AHD should
-first map its internal record into that minimal, non-identifying structure; no
-patient data may be added.
+in `data/synthetic/hedera_incident.json`. For a real assessment, first call
+`normalize_assessment` and disclose `unanchored_fields`; no patient data may be
+added.
 
 Returned structure is the `EvidenceRecord.to_dict()` object documented in
 section 7. The exact seven required fields are always present. After an
-application restart, `get_evidence_dict(incident_id)` reads
-`data/hedera/evidence.json`; if the dashboard runs from another directory,
-construct the service with `EvidenceStore("/absolute/path/evidence.json")`.
+application restart, `get_evidence_dict(incident_id)` reads the configured
+store; if the consumer runs from another directory, construct the service with
+an explicit `EvidenceStore("/absolute/path/evidence.json")`.
 
 Do not modify `demo/dashboard.py` to implement Hedera logic. Display the
 provided fields and treat `simulated`, `submitted`, `pending`, `failed` and
-`mismatch` as distinct from `verified`.
+`mismatch` as distinct from `verified`. This handoff is a proposal: no dashboard
+change, published-provider interface change or PR was created in this sprint.
 
-## 13. Known limitations
+## 13. Verified public proof
+
+`docs/evidence/hedera-testnet-proof.json` contains only sanitized real metadata:
+
+- topic `0.0.11662667`, creation transaction
+  `0.0.10621505@1795960582.228306293`;
+- one synthetic message, transaction
+  `0.0.10621505@1795960683.205219030`, Mirror transaction ID
+  `0.0.10621505-1795960683-205219030`, sequence `1`, consensus timestamp
+  `1795960689.289430104`;
+- payload hash
+  `814052a9744f80e7ad848d613c476d6a505b24be55c1623dc2c2aff88c312611`;
+- submitted and retrieved bytes SHA-256 both
+  `409ce8a5f1f3f130778aa89db998d4fd900d19c96cd7ba2b88384016aee46d23`.
+
+Four Mirror Node URLs were checked with HTTP 200:
+
+```text
+https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11662667
+https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.10621505-1795960683-205219030
+https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11662667/messages/1
+https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11662667/messages?timestamp=1795960689.289430104
+```
+
+## 14. Known limitations
 
 - The local JSON store is suitable for one application host, not a distributed
   multi-writer database. A shared store would require a future migration.
@@ -500,8 +691,13 @@ provided fields and treat `simulated`, `submitted`, `pending`, `failed` and
   until a later verification run succeeds.
 - The HCS envelope is public on testnet. It intentionally contains no clinical
   payload, but metadata such as topic and timing is observable.
-- No smart contracts were deployed and no mainnet operation is supported.
-- Real testnet readiness depends on installing the pinned SDK, providing an
-  authorized operator/topic and reviewing the exact write command.
-- Genuine testnet status for this sprint remains **NOT EXECUTED**; no valid
-  public Hedera transaction metadata is available to report.
+- The topic uses the operator public key as submit key; publication is not
+  restricted to a separate publisher key.
+- Exactly one HCS message was submitted. Re-running `submit` against the same
+  store is blocked by duplicate protection.
+- HashScan candidate URLs returned HTTP 404 during direct checks, so the public
+  artifact lists only Mirror Node REST URLs that returned HTTP 200.
+- HCS proves integrity, ordering and timestamp of the anchored hash. It does not
+  prove medical accuracy, clinical authority or confirmation of an outbreak.
+- No smart contracts were deployed and no mainnet or previewnet operation is
+  supported.

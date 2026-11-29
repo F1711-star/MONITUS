@@ -189,6 +189,7 @@ class MirrorVerificationTests(unittest.TestCase):
             transaction_id="0.0.100@1.0",
             topic_id=TOPIC_ID,
             sequence_number=SEQUENCE,
+            submitted_bytes_sha256=self.material.envelope_sha256,
             verification_status=STATUS_SUBMITTED,
             source="hedera_testnet",
         )

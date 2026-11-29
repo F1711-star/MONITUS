@@ -51,15 +51,17 @@ class TestnetConfig:
     network: str = "testnet"
     account_id: str | None = None
     private_key: str | None = None
+    private_key_type: str | None = None
     topic_id: str | None = None
     mirror_node_url: str = DEFAULT_MIRROR_NODE_URL
 
     def __repr__(self) -> str:  # pragma: no cover - defensive secret redaction
         return (
             "TestnetConfig(network={!r}, account_id={!r}, private_key=<redacted>, "
-            "topic_id={!r}, mirror_node_url={!r})".format(
+            "private_key_type={!r}, topic_id={!r}, mirror_node_url={!r})".format(
                 self.network,
                 self.account_id,
+                self.private_key_type,
                 self.topic_id,
                 self.mirror_node_url,
             )
@@ -87,6 +89,7 @@ class TestnetConfig:
             "OPERATOR_ID",
             "HEDERA_PRIVATE_KEY",
             "OPERATOR_KEY",
+            "HEDERA_PRIVATE_KEY_TYPE",
             "HEDERA_TOPIC_ID",
             "HEDERA_MIRROR_NODE_URL",
         ):
@@ -98,29 +101,37 @@ class TestnetConfig:
         _reject_non_testnet(network)
         mirror = env_map.get("HEDERA_MIRROR_NODE_URL") or DEFAULT_MIRROR_NODE_URL
         _validate_mirror_url(mirror)
+        key_type = env_map.get("HEDERA_PRIVATE_KEY_TYPE")
+        _validate_key_type(key_type)
         return cls(
             network="testnet",
             account_id=env_map.get("HEDERA_ACCOUNT_ID") or env_map.get("OPERATOR_ID") or None,
             private_key=env_map.get("HEDERA_PRIVATE_KEY") or env_map.get("OPERATOR_KEY") or None,
+            private_key_type=(key_type or None),
             topic_id=env_map.get("HEDERA_TOPIC_ID") or None,
             mirror_node_url=mirror.rstrip("/"),
         )
 
-    def require_submission_credentials(self) -> None:
-        """Validate fields needed for a write; never called for offline mode."""
+    def require_operator_credentials(self) -> None:
+        """Validate operator fields needed for queries and topic creation."""
         _reject_non_testnet(self.network)
         _validate_mirror_url(self.mirror_node_url)
+        _validate_key_type(self.private_key_type)
         missing = []
         if not self.account_id:
             missing.append("HEDERA_ACCOUNT_ID")
         if not self.private_key:
             missing.append("HEDERA_PRIVATE_KEY")
-        if not self.topic_id:
-            missing.append("HEDERA_TOPIC_ID")
         if missing:
             raise ConfigurationError(
                 "Missing required Hedera configuration: " + ", ".join(missing)
             )
+
+    def require_submission_credentials(self) -> None:
+        """Validate fields needed for an HCS write; never called for offline mode."""
+        self.require_operator_credentials()
+        if not self.topic_id:
+            raise ConfigurationError("Missing required Hedera configuration: HEDERA_TOPIC_ID")
 
 
 @dataclass(frozen=True)
@@ -140,6 +151,26 @@ class TopicCreationResult:
 
     topic_id: str
     transaction_id: str | None
+
+
+@dataclass(frozen=True)
+class ReceiptRecoveryResult:
+    """Authoritative receipt data for a previously generated transaction ID."""
+
+    status: str
+    transaction_id: str
+    topic_id: str | None = None
+    sequence_number: int | None = None
+    last_error: str | None = None
+
+
+@dataclass(frozen=True)
+class AccountCheckResult:
+    """Sanitized read-only account verification result."""
+
+    account_id: str
+    balance_hbars: float
+    network: str = "testnet"
 
 
 def _read_env_file(path: Path) -> dict[str, str]:
@@ -173,6 +204,16 @@ def _reject_non_testnet(network: str) -> None:
         raise ConfigurationError(f"Unsupported Hedera network: {network!r}; only testnet is allowed")
 
 
+def _validate_key_type(key_type: str | None) -> None:
+    if key_type is None:
+        return
+    normalized = key_type.strip().lower()
+    if normalized not in ("ed25519", "ecdsa", "der"):
+        raise ConfigurationError(
+            "HEDERA_PRIVATE_KEY_TYPE must be ed25519, ecdsa or der when specified"
+        )
+
+
 def _validate_mirror_url(url: str) -> None:
     parsed = urlparse(str(url))
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
@@ -196,7 +237,16 @@ def _default_client_factory(sdk: Any, config: TestnetConfig) -> tuple[Any, Any]:
     """Build a testnet-only client; never uses Client.for_mainnet()."""
     client = sdk.Client.for_testnet()
     account_id = sdk.AccountId.from_string(config.account_id)
-    private_key = sdk.PrivateKey.from_string(config.private_key)
+    parsers = {
+        "ed25519": "from_string_ed25519",
+        "ecdsa": "from_string_ecdsa",
+        "der": "from_string_der",
+    }
+    parser_name = parsers.get((config.private_key_type or "").strip().lower())
+    parser = getattr(sdk.PrivateKey, parser_name, None) if parser_name else None
+    if not callable(parser):
+        parser = sdk.PrivateKey.from_string
+    private_key = parser(config.private_key)
     client.set_operator(account_id, private_key)
     return client, private_key
 
@@ -246,6 +296,17 @@ def _close_client(client: Any) -> None:
             close()
         except Exception:  # pragma: no cover - cleanup must not mask primary error
             pass
+
+
+def _public_key(operator_key: Any) -> Any | None:
+    """Return a public key object from a parsed SDK private key, when available."""
+    method = getattr(operator_key, "public_key", None)
+    if not callable(method):
+        return None
+    try:
+        return method()
+    except Exception:  # pragma: no cover - defensive; creation then fails explicitly
+        return None
 
 
 class TestnetHCSAdapter:
@@ -332,13 +393,20 @@ class TestnetHCSAdapter:
             raise AuthorizationError(
                 "Topic creation not authorized; pass --allow-topic-create and use testnet only"
             )
-        self.config.require_submission_credentials()
+        self.config.require_operator_credentials()
         sdk = self._sdk_factory()
         client: Any = None
         try:
             client, operator_key = self._client_factory(sdk, self.config)
+            publisher_key = _public_key(operator_key)
+            if publisher_key is None:
+                raise ConfigurationError(
+                    "The operator key does not expose a public key; cannot set a topic submit key"
+                )
             transaction = sdk.TopicCreateTransaction(
-                memo="MONITUS HCS incident evidence anchors (testnet)"
+                memo="MONITUS HCS incident evidence anchors (testnet)",
+                admin_key=publisher_key,
+                submit_key=publisher_key,
             )
             transaction.freeze_with(client).sign(operator_key)
             transaction_id = _stringify(getattr(transaction, "transaction_id", None))
@@ -357,6 +425,68 @@ class TestnetHCSAdapter:
         except Exception as exc:
             raise SubmissionError(
                 _redact(f"Topic creation failed: {type(exc).__name__}: {exc}", self.config)
+            ) from exc
+        finally:
+            if client is not None:
+                _close_client(client)
+
+    def get_receipt(self, transaction_id: str) -> ReceiptRecoveryResult:
+        """Retrieve an existing receipt without generating any new transaction."""
+        self.config.require_operator_credentials()
+        if not isinstance(transaction_id, str) or not transaction_id.strip():
+            raise ConfigurationError("transaction_id must be a non-empty string")
+        sdk = self._sdk_factory()
+        client: Any = None
+        try:
+            client, _ = self._client_factory(sdk, self.config)
+            parsed = sdk.TransactionId.from_string(transaction_id)
+            query = sdk.TransactionGetReceiptQuery(transaction_id=parsed)
+            receipt = query.execute(client)
+            status = _status_name(receipt, sdk)
+            return ReceiptRecoveryResult(
+                status=status,
+                transaction_id=_stringify(getattr(receipt, "transaction_id", None)) or transaction_id,
+                topic_id=_stringify(getattr(receipt, "topic_id", None)),
+                sequence_number=_sequence_from_receipt(receipt),
+                last_error=None if status == "SUCCESS" else f"Receipt status={status}",
+            )
+        except (AuthorizationError, ConfigurationError):
+            raise
+        except Exception as exc:
+            raise SubmissionError(
+                _redact(
+                    f"Receipt recovery failed: {type(exc).__name__}: {exc}",
+                    self.config,
+                ),
+                transaction_id=transaction_id,
+            ) from exc
+        finally:
+            if client is not None:
+                _close_client(client)
+
+    def check_account(self) -> AccountCheckResult:
+        """Read-only account existence and HBAR balance check on testnet."""
+        self.config.require_operator_credentials()
+        sdk = self._sdk_factory()
+        client: Any = None
+        try:
+            client, _ = self._client_factory(sdk, self.config)
+            account_id = sdk.AccountId.from_string(str(self.config.account_id))
+            query = sdk.CryptoGetAccountBalanceQuery(account_id=account_id)
+            balance = query.execute(client)
+            hbars = balance.hbars.to_hbars()
+            return AccountCheckResult(
+                account_id=str(self.config.account_id),
+                balance_hbars=float(hbars),
+            )
+        except (AuthorizationError, ConfigurationError):
+            raise
+        except Exception as exc:
+            raise SubmissionError(
+                _redact(
+                    f"Account verification failed: {type(exc).__name__}: {exc}",
+                    self.config,
+                )
             ) from exc
         finally:
             if client is not None:

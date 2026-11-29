@@ -226,3 +226,95 @@ evidence = service.get_evidence_dict("SYN-INC-2026-11-29-REGIONAL-001")
 - Fournir un compte testnet, une clé et un topic autorisé, puis approuver explicitement une écriture.
 - Exécuter la démo B, puis la vérification C, et seulement alors rapporter `VERIFIED ON HEDERA TESTNET`.
 - Ne pas faire de push, PR, merge, modification du dashboard ni écriture blockchain sans autorisation supplémentaire.
+
+---
+
+## 2026-11-29 — Sprint HEDERA HCS 02 : exécution testnet réelle et preuve vérifiée
+
+### 1) Date et numéro d'étape
+- Date : 2026-11-29
+- Étape : Sprint HCS 02, après le Sprint 01 implémenté sans écriture réseau.
+
+### 2) Ce que nous avons fait et quels fichiers ont changé
+- Travail dans le worktree `feature/hedera-hcs`, branche vérifiée avant modification, sans toucher `master`, `main`, `feature/command-center`, `demo/dashboard.py` ni la PR #2.
+- Ajout de `hedera_hcs/normalize.py` pour mapper les évaluations MONITUS réelles sans inventer d'identité.
+- Renforcement de `hedera_hcs/service.py` : autorisation avant persistance, récupération par identifiant de transaction, priorité des enregistrements réels sur les simulations.
+- Renforcement de `hedera_hcs/testnet.py` : type de clé privée explicite, reçu, solde, information de topic, création de topic et récupération sans nouvelle transaction.
+- Renforcement de `hedera_hcs/mirror.py` : corrélation transaction/timestamp/message, informations de compte et de topic, précision sur les octets récupérés.
+- Correction de `hedera_hcs/persistence.py` pour conserver l'ordre exact des clés canoniques après relecture du fichier JSON.
+- Correction de `hedera_hcs/evidence.py` pour exiger `submitted_bytes_sha256` dès qu'un identifiant de transaction réel existe.
+- Ajout de `scripts/hedera_sdk_runtime_check.py` et `scripts/hedera_account_check.py`.
+- Ajout de la commande `recover` dans `scripts/hedera_hcs_demo.py`.
+- Ajout de `tests/test_hedera_sprint02.py` et ajustement de trois tests existants.
+- Mise à jour de `.env.example`, `docs/HEDERA_HCS_INTEGRATION.md` et création de `docs/evidence/hedera-testnet-proof.json`.
+- Ajout de ce journal. Aucun secret, aucune clé privée et aucune donnée patient réelle n'a été écrite dans ces fichiers.
+
+### 3) Pourquoi nous devions le faire
+Le Sprint 01 prouvait seulement le fonctionnement hors ligne. Il fallait vérifier le SDK réel, préserver un état récupérable si une transaction devenait incertaine, exécuter une seule écriture testnet autorisée avec des données synthétiques, puis fournir une preuve publique indépendamment vérifiable sans exposer la clé ni inventer de résultat.
+
+### 4) Comment ça fonctionne, expliqué simplement
+- `normalize_assessment` copie seulement `date`, `status` et `supporting_hospitals` depuis une évaluation. Les champs `incident_id`, `scenario` et l'éventuel digest amont doivent être fournis par l'appelant. Les autres champs sont listés dans `unanchored_fields` : ils existent mais ne sont pas couverts par le hash HCS.
+- L'autorisation est vérifiée avant toute écriture dans le store. Sans `--allow-submit` ou `--allow-topic-create`, aucun client SDK n'est créé et aucun appel réseau n'est fait.
+- Dès que l'identifiant de transaction est connu, le service enregistre `submitted_bytes_sha256`, l'empreinte des octets exacts envoyés. Si l'exécution échoue après cette étape, l'état reste `submitted` avec la note « ne pas resubmettre automatiquement ».
+- `recover_existing` interroge le reçu de la transaction d'origine, puis exige une correspondance unique dans le Mirror Node entre l'identifiant de transaction, le topic, le timestamp de consensus, le numéro de séquence et les octets du message. Il ne crée jamais de nouvelle transaction.
+- Les enregistrements `hedera_testnet` priment sur les `offline_simulation` lors de la récupération du dernier état, même si une simulation plus récente existe. Toutes les versions restent consultables séparément.
+- Le store JSON n'est plus écrit avec les clés triées. L'ordre des clés fait partie du contrat d'octets : le trier changeait l'empreinte des octets après relecture et empêchait la vérification réelle.
+- Exemple utile :
+  ```python
+  from hedera_hcs import HCSEvidenceService
+  from hedera_hcs.persistence import EvidenceStore
+
+  service = HCSEvidenceService(store=EvidenceStore("data/hedera/evidence-sprint02.json"))
+  preuve = service.get_evidence_dict("SYN-INC-2026-11-29-REGIONAL-001")
+  ```
+
+### 5) Nouveaux concepts appris
+- Une clé privée hexadécimale de 32 octets peut être Ed25519 ou ECDSA. Le parseur générique du SDK a choisi Ed25519 alors que le compte était ECDSA. Il faut indiquer explicitement `HEDERA_PRIVATE_KEY_TYPE=ecdsa`.
+- Un reçu Hedera n'est pas une vérification indépendante : il donne le statut de la transaction, mais le Mirror Node doit prouver que les octets exacts sont dans le topic.
+- Le format d'identifiant de transaction change entre le SDK (`0.0.10621505@1795960683.205219030`) et le Mirror Node (`0.0.10621505-1795960683-205219030`).
+- `BUSY (12)` est un refus temporaire du service Hedera. Une requête Mirror Node en lecture seule peut confirmer le compte sans écriture.
+- HashScan peut retourner 404 pour une URL pourtant logique ; la preuve publique ne doit contenir que des URLs réellement vérifiées en HTTP 200.
+
+### 6) Erreurs rencontrées et causes réelles
+- **Erreur 1** : `CryptoGetAccountBalanceQuery` a échoué plusieurs fois avec `BUSY (12)`. Cause : service testnet occupé, pas un problème de signature. Correction : repli documenté sur l'API Mirror Node en lecture seule.
+- **Erreur 2** : première création de topic avec `INVALID_SIGNATURE (7)`, transaction `0.0.10621505@1795960472.208796501`. Cause réelle : clé ECDSA analysée comme Ed25519 par le parseur générique du SDK. Correction : `HEDERA_PRIVATE_KEY_TYPE=ecdsa` et appel à `from_string_ecdsa`.
+- **Erreur 3** : la vérification réelle échouait avec « Retrieved HCS bytes differ from the locally recorded submitted bytes ». Cause réelle : `persistence.py` écrivait le JSON avec `sort_keys=True`, ce qui changeait l'ordre des clés de l'envelope après rechargement. Correction : ne plus trier les clés.
+- **Erreur 4** : le callback de transaction créait un enregistrement intermédiaire sans `submitted_bytes_sha256`, puis le service le rejetait comme « unresolved ». Correction : enregistrer l'empreinte des octets en même temps que l'identifiant de transaction.
+- **Erreur 5** : la commande `submit` avec le store par défaut a échoué avec « Offline evidence cannot contain submission metadata ». Cause réelle : le store ignoré `data/hedera/evidence.json` contenait encore les preuves fictives du Sprint 01 avec un ancien digest. Correction : utiliser un store séparé `data/hedera/evidence-sprint02.json` et ne pas modifier l'ancien.
+- **Erreur 6** : la suite complète dans le `.venv` du worktree a échoué avec `ModuleNotFoundError: No module named 'pandas'`. Cause réelle : cet environnement ne contient volontairement que le SDK Hedera. Aucune dépendance non liée n'a été installée ; la suite a été relancée avec le `.venv` existant du projet, qui contient les dépendances du dashboard.
+
+### 7) Comment nous les avons corrigées et pourquoi
+- Ajout d'un repli Mirror Node pour la vérification de compte, sans écriture.
+- Ajout d'un type de clé explicite validé avant le chargement du SDK, avec test de non-régression.
+- Suppression du tri des clés dans le store, avec test de non-régression.
+- Correction du callback pour conserver un état valide et récupérable.
+- Séparation du store réel Sprint 02 du vieux store Sprint 01.
+- Utilisation de l'environnement Python du projet pour la suite complète, sans installer ni mettre à jour d'autre paquet.
+
+### 8) Résultats réels des commandes et tests exécutés
+- Vérification des secrets : `.env` ignoré, non suivi, mode `600 firas:firas`, `repr` de configuration avec `private_key=<redacted>` ; clé privée jamais affichée.
+- `scripts/hedera_sdk_runtime_check.py` : `sdk_version=0.3.0`, `python_version=3.13.7`, `writes_executed=false`, `status=ok`.
+- `scripts/hedera_account_check.py` : SDK `BUSY (12)`, repli Mirror Node, compte `0.0.10621505`, solde `1000.0 HBAR` avant création puis `999.41584995 HBAR` après.
+- Démo offline : payload_hash `814052a9744f80e7ad848d613c476d6a505b24be55c1623dc2c2aff88c312611`, envelope_sha256 `409ce8a5f1f3f130778aa89db998d4fd900d19c96cd7ba2b88384016aee46d23`, statut `simulated`, métadonnées réelles toutes `null`.
+- Création d'un seul topic : `0.0.11662667`, transaction `0.0.10621505@1795960582.228306293`, timestamp `1795960590.589363104`, `deleted=false`, clés admin et submit présentes.
+- Un seul message synthétique soumis : transaction `0.0.10621505@1795960683.205219030`, topic `0.0.11662667`, séquence `1`.
+- Vérification Mirror exécutée deux fois dans deux processus séparés : `status=verified`, timestamp de consensus `1795960689.289430104`.
+- Transaction Mirror : `0.0.10621505-1795960683-205219030`, résultat `SUCCESS`, nom `CONSENSUSSUBMITMESSAGE`, topic cohérent.
+- Récupération : reçu trouvé, corrélation timestamp/message réussie, octets récupérés égaux aux octets soumis, aucun nouvel identifiant de transaction généré.
+- Démo de falsification locale : hash modifié `d589d48af951f3e95a7f6871b7cf36a496eee5b5d2fd0b55abdca7fe01bbfd27`, `matches_anchored_hash=false`, `published=false`.
+- Quatre URLs Mirror Node ont répondu HTTP 200 ; trois URLs HashScan candidates ont répondu HTTP 404 et n'ont pas été incluses dans la preuve.
+- Tests Hedera avec le `.venv` du worktree : `Ran 65 tests`, `OK (skipped=1)`, soit 64 réussis, 0 échec, 0 erreur, 1 test réel opt-in ignoré volontairement.
+- Suite complète avec le `.venv` existant du projet : `Ran 203 tests`, `OK (skipped=1)`, soit 202 réussis, 0 échec, 0 erreur, 1 ignoré.
+- Suite complète avec le `.venv` du worktree (SDK seulement) : `Ran 203 tests`, `FAILED (failures=1, skipped=1)`, unique échec dû à l'absence de `pandas`. Ce résultat est rapporté tel quel, sans masquer l'environnement utilisé.
+
+### 9) Incertitude et état réel
+- Exécution testnet réelle : **OUI**, uniquement sur testnet, avec une seule transaction de création de topic réussie après un échec de signature, et un seul message HCS synthétique.
+- Aucune donnée patient réelle, aucun mainnet, aucun previewnet, aucun contrat intelligent, aucun portefeuille créé, aucun déploiement, aucune PR créée ou fusionnée, aucun force-push et aucune modification du dashboard.
+- L'indexation du Mirror Node est éventuelle : une vérification immédiate peut rester `submitted`, puis devenir `verified` plus tard avec la même commande de lecture seule.
+- La preuve publique est dans `docs/evidence/hedera-testnet-proof.json`. Elle contient uniquement des métadonnées publiques et synthétiques vérifiées.
+- Incertitude restante : la validité clinique d'une alerte n'est pas prouvée par HCS ; le contrat proposé au Command Center doit encore être accepté par l'équipe consommatrice ; le topic utilise la clé de l'opérateur comme clé de publication, donc il n'est pas limité à un éditeur distinct.
+
+### 10) Ce qu'il reste à faire
+- Terminer la revue finale du diff et des secrets.
+- Commiter puis pousser uniquement la branche `feature/hedera-hcs`, sans force-push, sans PR et sans fusion.
+- Ne jamais relancer `submit` sur le store Sprint 02 : la protection anti-doublon doit bloquer la même preuve. Pour toute vérification future, utiliser `verify` ou `recover` avec `--store data/hedera/evidence-sprint02.json`.

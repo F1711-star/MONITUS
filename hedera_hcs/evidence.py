@@ -103,6 +103,12 @@ class EvidenceRecord:
             value = getattr(self, name)
             if value is not None and not isinstance(value, str):
                 raise EvidenceContractError(f"{name} must be a string or null")
+        for digest_name in ("payload_hash", "envelope_sha256", "submitted_bytes_sha256"):
+            value = getattr(self, digest_name)
+            if value is not None and (
+                not isinstance(value, str) or not SHA256_PATTERN.fullmatch(value)
+            ):
+                raise EvidenceContractError(f"{digest_name} must be a lowercase hex SHA-256 digest")
         if self.source == SOURCE_OFFLINE_SIMULATION:
             if self.verification_status != STATUS_SIMULATED:
                 raise EvidenceContractError("Offline evidence must use verification_status='simulated'")
@@ -113,9 +119,15 @@ class EvidenceRecord:
                     self.topic_id,
                     self.sequence_number,
                     self.consensus_timestamp,
+                    self.submitted_bytes_sha256,
                 )
             ):
-                raise EvidenceContractError("Offline evidence cannot contain real Hedera metadata")
+                raise EvidenceContractError("Offline evidence cannot contain submission metadata")
+        if self.source == SOURCE_HEDERA_TESTNET and self.transaction_id is not None:
+            if self.submitted_bytes_sha256 is None:
+                raise EvidenceContractError(
+                    "Real submitted evidence requires submitted_bytes_sha256 after a write attempt"
+                )
         if self.verification_status == STATUS_VERIFIED:
             if self.source != SOURCE_HEDERA_TESTNET:
                 raise EvidenceContractError("Only real Hedera evidence can be verified")

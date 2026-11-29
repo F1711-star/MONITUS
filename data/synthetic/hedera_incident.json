@@ -7,5 +7,5 @@
     "SYN-HOSP-SOUSSE-002",
     "SYN-HOSP-TUNIS-001"
   ],
-  "evidence_hash": "synthetic-upstream-evidence-digest-v1"
+  "evidence_hash": "synthetic-opaque-upstream-value-v1"
 }

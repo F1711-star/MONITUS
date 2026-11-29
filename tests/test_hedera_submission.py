@@ -206,9 +206,11 @@ class SubmissionTests(unittest.TestCase):
         adapter = make_adapter(make_config(), sdk)
         with self.assertRaises(AuthorizationError):
             adapter.submit(b'{"a":1}', allow_writes=False)
-        service = HCSEvidenceService(store=EvidenceStore(Path(self.tmp.name) / "e.json"), testnet_adapter=adapter)
-        record = service.submit_testnet(INCIDENT, allow_writes=False)
-        self.assertEqual(record.verification_status, "failed")
+        store = EvidenceStore(Path(self.tmp.name) / "e.json")
+        service = HCSEvidenceService(store=store, testnet_adapter=adapter)
+        with self.assertRaisesRegex(AuthorizationError, "not authorized"):
+            service.submit_testnet(INCIDENT, allow_writes=False)
+        self.assertEqual(store.list_records(), [])
         self.assertEqual(len(sdk.transactions), 0)
 
     def test_duplicate_submission_is_prevented(self) -> None:
