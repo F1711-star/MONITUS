@@ -210,3 +210,14 @@ La lecture de demo/dashboard.py confirme trois seules bibliothèques tierces : p
 Un essai pip --dry-run a d'abord confirmé qu'aucune bibliothèque déjà installée ne serait changée. L'installation s'est faite uniquement dans .venv : pandas 2.3.3, streamlit 1.49.1 et plotly 5.24.1.
 
 Suite complète : 138 tests exécutés, 138 réussis, 0 échec, 0 erreur, 0 ignoré. L'avertissement StarletteDeprecationWarning subsiste mais ne change pas le résultat. Les modèles, rapports, CSV synthétiques, l'API et le tableau de bord n'ont pas été touchés. Aucune erreur rencontrée.
+## 29 novembre 2026 - MONITUS Command Center
+
+Sur la branche feature/command-center, le tableau de bord Streamlit est devenu un Command Center en cinq vues : Overview, Hospital Network, Incident Center, Evidence & Audit et Response Coordination. Les moteurs de détection existants et leurs paramètres n'ont pas été modifiés : fenêtre de 21 jours, score > 3,5, corroboration d'au moins 2 sites, persistance 2 jours sur 3.
+
+Fonctions ajoutées dans demo/dashboard.py : compute_scenario lance les trois moteurs existants ; load_scenario met ce calcul en cache pour éviter de le refaire à chaque interaction ; summarize dérive les indicateurs uniquement des résultats réels ; hospital_frame et timeseries_figure construisent les graphiques avec les vraies dates et comptes ; flagged_frame produit la table des dates non normales ; human_status traduit les états en français lisible ; hedera_evidence_for_date est une frontière d'intégration qui renvoie toujours None tant qu'aucune preuve HCS réelle n'existe. Aucun identifiant de transaction, horodatage ou résultat de vérification blockchain n'est inventé. La section Response Coordination presente un workflow humain et des cases explicitement simulees, sans multisig ni escalation automatique.
+
+Tests reels : 148 tests executes, 148 reussis, 0 echec, 0 erreur, 0 ignore, dont 10 nouveaux tests dans tests/test_command_center.py. Resultats verifies : normal donne 0 signal regional et 0 anomalie ; regional_outbreak donne 9 jours de signal regional, 8 a revoir, 1 non confirme et 1 anomalie isolee ; reporting_error donne 1 anomalie isolee et 0 signal regional.
+
+Verification navigateur : les cinq vues se sont affichees sans erreur console ni debordement horizontal a 1000 px. Les captures d'ecran ont ete produites mais ce modele ne peut pas les visualiser : une validation visuelle finale par captures utilisateur reste necessaire. Le port 8501 etait deja occupe, donc le nouveau lancement a quitte ; le navigateur a affiche le code courant via le serveur deja actif.
+
+Fichiers modifies : demo/dashboard.py, tests/test_command_center.py (nouveau) et ce journal. Aucun artefact Step 3.3, CSV synthetique, module de detection, code fédéré PR 2 ou fichier Hedera n'a ete touche. Aucune erreur de code ou de test rencontrée ; seule la inspection visuelle directe reste incertaine.
