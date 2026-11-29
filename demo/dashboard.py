@@ -13,10 +13,12 @@ Launch:
 
 from __future__ import annotations
 
+import html
 import sys
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -114,6 +116,76 @@ SEVERITY_ORDER = (
     "REGIONAL_SIGNAL_UNCONFIRMED",
     "ISOLATED_ANOMALY",
 )
+
+# Hedera evidence contract (PROPOSED v0.1, awaiting coordination with FIRAS).
+# The dashboard never creates any of these values; it only renders fields that
+# a real, separately owned adapter supplies. See docs/HEDERA_EVIDENCE_CONTRACT.md.
+EVIDENCE_SCHEMA_VERSION = "0.1-proposed"
+EVIDENCE_STATES = (
+    "missing",
+    "pending",
+    "submitted",
+    "verified",
+    "failed",
+    "unavailable",
+)
+EVIDENCE_OPTIONAL_FIELDS = (
+    "topic_id",
+    "transaction_id",
+    "consensus_timestamp",
+    "sequence_number",
+    "payload_hash",
+    "explorer_url",
+)
+EVIDENCE_STATE_META = {
+    "missing": {
+        "label": "Hedera integration pending",
+        "tone": "info",
+        "detail": (
+            "No evidence adapter is connected. No transaction ID, consensus "
+            "time or verification result is shown because none was supplied."
+        ),
+    },
+    "pending": {
+        "label": "Evidence pending",
+        "tone": "warning",
+        "detail": "An adapter is connected but has not supplied evidence for this date.",
+    },
+    "submitted": {
+        "label": "Submitted, not verified",
+        "tone": "info",
+        "detail": "Provider reports a submission. Submission is not proof of verification.",
+    },
+    "verified": {
+        "label": "Evidence verified",
+        "tone": "ok",
+        "detail": (
+            "Provider explicitly declares this evidence verified. The dashboard "
+            "does not independently verify Hedera records."
+        ),
+    },
+    "failed": {
+        "label": "Verification failed",
+        "tone": "critical",
+        "detail": "Provider reports a failed verification. No success is implied.",
+    },
+    "unavailable": {
+        "label": "Evidence unavailable",
+        "tone": "warning",
+        "detail": (
+            "Hedera evidence could not be used. Detection and all other views "
+            "remain fully available."
+        ),
+    },
+}
+EVIDENCE_FIELD_LABELS = {
+    "topic_id": "Topic ID",
+    "transaction_id": "Transaction ID",
+    "consensus_timestamp": "Consensus timestamp",
+    "sequence_number": "Sequence number",
+    "payload_hash": "Payload hash",
+    "explorer_url": "Explorer link",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -376,18 +448,84 @@ def timeseries_figure(
     return fig
 
 
-def hedera_evidence_for_date(assessment_date: str) -> Optional[Dict]:
-    """Integration boundary reserved for FIRAS's Hedera HCS evidence.
+# Dashboard-owned integration boundary. No provider is attached by default, so
+# the UI stays usable when Hedera is unavailable and never invents evidence.
+_evidence_provider: Optional[Callable[[str], Optional[Dict]]] = None
 
-    Return ``None`` until a real evidence object exists. A future adapter must
-    supply only verified fields with this shape:
 
-        transaction_id, topic_id, sequence_number, consensus_timestamp,
-        payload_hash, verification_status, source
+def set_evidence_provider(provider: Optional[Callable[[str], Optional[Dict]]]) -> None:
+    """Attach (or detach with ``None``) a real Hedera evidence provider.
 
-    This function deliberately never invents a transaction, proof, or time.
+    The provider is owned elsewhere (FIRAS's HCS work). It must accept a date
+    string and return a raw evidence mapping or ``None``. The dashboard only
+    consumes what it returns; it never constructs identifiers or proofs.
     """
-    return None
+    global _evidence_provider
+    if provider is not None and not callable(provider):
+        raise TypeError("evidence provider must be callable or None")
+    _evidence_provider = provider
+
+
+def hedera_evidence_for_date(assessment_date: str) -> Optional[Dict]:
+    """Return raw evidence from the attached provider, if any.
+
+    With no provider attached this always returns ``None``. Nothing is
+    generated, inferred or backfilled here.
+    """
+    if _evidence_provider is None:
+        return None
+    return _evidence_provider(assessment_date)
+
+
+def normalize_evidence(raw: Optional[object]) -> Optional[Dict]:
+    """Normalize a provider payload without inventing or upgrading evidence.
+
+    ``None`` means no evidence object exists. Any supplied field is copied only
+    when it is a non-empty scalar. The state is taken exclusively from an
+    explicit ``verification_status`` (or ``state`` alias); a transaction ID
+    alone never becomes "verified". Unknown or missing states become
+    "unavailable" so unsupported claims are never displayed.
+    """
+    if raw is None:
+        return None
+
+    if not isinstance(raw, Mapping):
+        return {
+            "state": "unavailable",
+            "fields": {},
+            "note": "Provider returned an unsupported payload type.",
+            "schema_version": None,
+            "source": None,
+            "is_verified": False,
+        }
+
+    status = raw.get("verification_status", raw.get("state"))
+    status = status.strip().lower() if isinstance(status, str) else ""
+    state = status if status in EVIDENCE_STATES else "unavailable"
+
+    fields: Dict[str, str] = {}
+    for key in EVIDENCE_OPTIONAL_FIELDS:
+        value = raw.get(key)
+        if isinstance(value, (str, int)) and str(value).strip():
+            fields[key] = str(value).strip()
+
+    if not status:
+        note = "No evidence state was supplied by the provider."
+    elif state == "unavailable":
+        note = f"Unknown evidence state '{status}' supplied by the provider."
+    else:
+        note = ""
+
+    version = raw.get("schema_version")
+    source = raw.get("source")
+    return {
+        "state": state,
+        "fields": fields,
+        "note": note,
+        "schema_version": version.strip() if isinstance(version, str) else None,
+        "source": source.strip() if isinstance(source, str) else None,
+        "is_verified": state == "verified",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -789,18 +927,8 @@ def render_incident_center(data: Dict) -> None:
 
 
 def render_evidence_audit(data: Dict) -> None:
-    """Reserved Hedera evidence surface; never fabricate ledger artifacts."""
+    """Render provider-declared Hedera evidence states; never fabricate any."""
     st.markdown('<div class="mu-section">Evidence &amp; audit</div>', unsafe_allow_html=True)
-    st.markdown(
-        '<div class="mu-card info">'
-        '<div class="mu-label">Hedera HCS evidence</div>'
-        '<div class="mu-value" style="font-size:19px;">Hedera integration pending</div>'
-        '<div class="mu-detail" style="font-size:12.5px;color:'
-        f'{COLORS["ink"]};">No transaction exists in this prototype. No '
-        "transaction ID, topic sequence, consensus timestamp or verification "
-        "proof is displayed because none has been produced.</div></div>",
-        unsafe_allow_html=True,
-    )
 
     table = flagged_frame(data.get("assessments", []))
     if table.empty:
@@ -809,24 +937,66 @@ def render_evidence_audit(data: Dict) -> None:
     else:
         selected_date = st.selectbox("Flagged date for evidence review", list(table["Date"]))
 
+    raw = hedera_evidence_for_date(selected_date) if selected_date else None
+    evidence = normalize_evidence(raw)
+    state = evidence["state"] if evidence is not None else "missing"
+    meta = EVIDENCE_STATE_META[state]
+
+    st.markdown(
+        f'<div class="mu-card {meta["tone"]}">'
+        f'<div class="mu-label">Hedera HCS evidence · schema {EVIDENCE_SCHEMA_VERSION}</div>'
+        f'<div class="mu-value" style="font-size:19px;">{meta["label"]}</div>'
+        f'<div class="mu-detail" style="font-size:12.5px;color:{COLORS["ink"]};">'
+        f'{meta["detail"]}</div></div>',
+        unsafe_allow_html=True,
+    )
+
+    st.markdown(
+        '<div class="mu-note"><strong>Three distinct layers.</strong> '
+        "Input: synthetic aggregated counts, not patient data. "
+        "Findings: statistical/AI-generated signals for human review, not "
+        "clinical confirmation. Evidence: external Hedera records; none is "
+        "present in this prototype.</div>",
+        unsafe_allow_html=True,
+    )
+
     if selected_date:
-        evidence = hedera_evidence_for_date(selected_date)
+        st.caption(f"Selected flagged date: {selected_date}")
         if evidence is None:
             st.markdown(
                 '<div class="mu-note">'
-                f"Evidence for <strong>{selected_date}</strong>: "
-                "<strong>pending</strong>. Fields reserved for FIRAS's Hedera "
-                "adapter: transaction ID · topic ID · sequence number · "
-                "consensus timestamp · payload hash · verification status."
+                f"Evidence for <strong>{html.escape(str(selected_date))}</strong>: "
+                "<strong>pending</strong>. Reserved fields: transaction ID · "
+                "topic ID · sequence number · consensus timestamp · payload "
+                "hash · explorer URL. None is generated by the dashboard."
                 "</div>",
                 unsafe_allow_html=True,
             )
         else:
-            st.json(evidence)
+            fields = evidence["fields"]
+            if fields:
+                st.markdown("**Provider-supplied fields (declared values)**")
+                for key, value in fields.items():
+                    label = EVIDENCE_FIELD_LABELS[key]
+                    if key == "explorer_url" and value.lower().startswith(
+                        ("http://", "https://")
+                    ):
+                        st.markdown(f"- [{label}]({html.escape(value, quote=True)})")
+                    else:
+                        st.markdown(f"- {label}: `{html.escape(value)}`")
+            else:
+                st.markdown("No evidence fields were supplied by the provider.")
+            if evidence["note"]:
+                st.markdown(f'<div class="mu-note alert">{html.escape(evidence["note"])}</div>', unsafe_allow_html=True)
+            if evidence["source"]:
+                st.caption(f"Evidence source: {evidence['source']}")
+            if evidence["schema_version"]:
+                st.caption(f"Provider schema: {evidence['schema_version']}")
 
     st.caption(
-        "Integration boundary: hedera_evidence_for_date(date) returns None until "
-        "real, verified HCS evidence is supplied by a separate adapter."
+        "Contract PROPOSED v0.1 — awaiting coordination with FIRAS. "
+        "set_evidence_provider() attaches a real adapter; with none attached "
+        "this view stays usable and shows no Hedera identifiers or proofs."
     )
 
 

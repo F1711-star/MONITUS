@@ -12,6 +12,9 @@ import unittest
 from collections import Counter
 
 from demo.dashboard import (
+    EVIDENCE_OPTIONAL_FIELDS,
+    EVIDENCE_SCHEMA_VERSION,
+    EVIDENCE_STATES,
     HOSPITALS,
     STATUS_META,
     compute_scenario,
@@ -19,7 +22,9 @@ from demo.dashboard import (
     hedera_evidence_for_date,
     hospital_frame,
     human_status,
+    normalize_evidence,
     scenario_path,
+    set_evidence_provider,
     summarize,
     timeseries_figure,
 )
@@ -151,6 +156,101 @@ class TestCommandCenterPresentation(unittest.TestCase):
         with self.assertRaises(ValueError):
             scenario_path("unknown")
         self.assertTrue(scenario_path("normal").name == "normal.csv")
+
+
+class TestEvidenceReadiness(unittest.TestCase):
+    """Synthetic, isolated fixtures for the dashboard evidence boundary."""
+
+    def tearDown(self):
+        set_evidence_provider(None)
+
+    def test_proposed_schema_is_explicitly_labelled(self):
+        self.assertEqual(EVIDENCE_SCHEMA_VERSION, "0.1-proposed")
+        self.assertIsNone(normalize_evidence(None))
+
+    def test_all_proposed_states_are_renderable_without_invention(self):
+        for state in EVIDENCE_STATES:
+            with self.subTest(state=state):
+                normalized = normalize_evidence(
+                    {
+                        "verification_status": state,
+                        "transaction_id": "SYNTHETIC-ONLY-TX",
+                    }
+                )
+                self.assertEqual(normalized["state"], state)
+                self.assertEqual(normalized["is_verified"], state == "verified")
+                self.assertEqual(
+                    normalized["fields"]["transaction_id"], "SYNTHETIC-ONLY-TX"
+                )
+                self.assertNotIn("explorer_url", normalized["fields"])
+
+    def test_transaction_id_alone_never_verifies(self):
+        normalized = normalize_evidence({"transaction_id": "SYNTHETIC-ONLY-TX"})
+        self.assertEqual(normalized["state"], "unavailable")
+        self.assertFalse(normalized["is_verified"])
+        self.assertIn("No evidence state", normalized["note"])
+
+    def test_unknown_or_missing_state_falls_back_to_unavailable(self):
+        for raw in (
+            {"verification_status": "definitely_verified_trust_me"},
+            {"verification_status": 1},
+            {},
+        ):
+            with self.subTest(raw=raw):
+                normalized = normalize_evidence(raw)
+                self.assertEqual(normalized["state"], "unavailable")
+                self.assertFalse(normalized["is_verified"])
+
+    def test_state_alias_is_accepted(self):
+        self.assertEqual(normalize_evidence({"state": "failed"})["state"], "failed")
+
+    def test_unsupported_payload_is_safe(self):
+        for raw in ("text", 42, [], True):
+            with self.subTest(raw=raw):
+                normalized = normalize_evidence(raw)
+                self.assertEqual(normalized["state"], "unavailable")
+                self.assertFalse(normalized["is_verified"])
+                self.assertEqual(normalized["fields"], {})
+
+    def test_only_known_optional_fields_are_copied_verbatim(self):
+        normalized = normalize_evidence(
+            {
+                "verification_status": "submitted",
+                "topic_id": "SYNTHETIC-TOPIC",
+                "transaction_id": "SYNTHETIC-TX",
+                "consensus_timestamp": "SYNTHETIC-TIME",
+                "sequence_number": 7,
+                "payload_hash": "SYNTHETIC-HASH",
+                "explorer_url": "https://example.invalid/SYNTHETIC",
+                "invented_field": "ignored",
+            }
+        )
+        self.assertEqual(set(normalized["fields"]), set(EVIDENCE_OPTIONAL_FIELDS))
+        self.assertEqual(normalized["fields"]["sequence_number"], "7")
+        self.assertEqual(
+            normalized["fields"]["explorer_url"], "https://example.invalid/SYNTHETIC"
+        )
+        self.assertNotIn("invented_field", normalized["fields"])
+        self.assertFalse(normalized["is_verified"])
+
+    def test_provider_hook_is_used_and_detachable(self):
+        calls = []
+
+        def provider(date):
+            calls.append(date)
+            return {"verification_status": "pending"}
+
+        set_evidence_provider(provider)
+        self.assertEqual(
+            hedera_evidence_for_date("2024-03-17"), {"verification_status": "pending"}
+        )
+        self.assertEqual(calls, ["2024-03-17"])
+        set_evidence_provider(None)
+        self.assertIsNone(hedera_evidence_for_date("2024-03-17"))
+
+    def test_invalid_provider_is_rejected(self):
+        with self.assertRaises(TypeError):
+            set_evidence_provider("not callable")
 
 
 if __name__ == "__main__":

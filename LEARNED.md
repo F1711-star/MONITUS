@@ -221,3 +221,14 @@ Tests reels : 148 tests executes, 148 reussis, 0 echec, 0 erreur, 0 ignore, dont
 Verification navigateur : les cinq vues se sont affichees sans erreur console ni debordement horizontal a 1000 px. Les captures d'ecran ont ete produites mais ce modele ne peut pas les visualiser : une validation visuelle finale par captures utilisateur reste necessaire. Le port 8501 etait deja occupe, donc le nouveau lancement a quitte ; le navigateur a affiche le code courant via le serveur deja actif.
 
 Fichiers modifies : demo/dashboard.py, tests/test_command_center.py (nouveau) et ce journal. Aucun artefact Step 3.3, CSV synthetique, module de detection, code fédéré PR 2 ou fichier Hedera n'a ete touche. Aucune erreur de code ou de test rencontrée ; seule la inspection visuelle directe reste incertaine.
+## 29 novembre 2026 - Préparation release et preuve Hedera (PROPOSÉ)
+
+Session de préparation release sur feature/command-center, départ fecd94f et arbre de travail propre. Fetch de origin sans fusion ni rebase : aucune divergence. Aucun changement inattendu à écarter.
+
+Recherche faite : aucun contrat de preuve Hedera partagé n'existe dans le dépôt, ni dans la branche fédérée de FIRAS. J'ai créé docs/HEDERA_EVIDENCE_CONTRACT.md, marqué PROPOSÉ - en attente de coordination avec FIRAS. Il décrit un schéma v0.1 avec six états : missing, pending, submitted, verified, failed, unavailable. Les champs optionnels sont topic_id, transaction_id, consensus_timestamp, sequence_number, payload_hash et explorer_url.
+
+Côté tableau de bord seulement : ajout de set_evidence_provider() pour attacher un fournisseur réel, hedera_evidence_for_date() ne lit que ce fournisseur, et normalize_evidence() ne copie que les valeurs réellement fournies. Un identifiant de transaction seul ne devient jamais une vérification. Un état inconnu ou absent devient unavailable. Aucune URL ni aucun identifiant n'est construit par le tableau de bord. Sans fournisseur, la vue affiche Hedera integration pending et les détections restent utilisables. La vue précise aussi les trois couches : données synthétiques, signaux statistiques ou IA à revoir, preuves externes vérifiées.
+
+Tests réels : 157 exécutés, 157 réussis, 0 échec, 0 erreur, 0 ignoré, dont 9 nouveaux tests pour la frontière de preuve. Vérification navigateur : cinq vues affichées, aucun débordement horizontal ni titre coupé, aucune erreur console, scénarios normal/regional_outbreak/reporting_error cohérents,capture des cinq vues dans un dossier temporaire hors du dépôt.
+
+Fichiers modifiés : demo/dashboard.py, tests/test_command_center.py, docs/HEDERA_EVIDENCE_CONTRACT.md (nouveau) et ce journal. Aucun artefact Step 3.3, CSV synthétique, module de détection, fichier Hedera ni code fédéré PR 2 touché. Aucune erreur rencontrée. Incertitude : l'acceptation visuelle finale par l'utilisateur reste à faire, et le contrat dépend de l'accord de FIRAS.
