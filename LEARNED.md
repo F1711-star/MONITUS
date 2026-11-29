@@ -162,3 +162,51 @@ Relecture du générateur, reproduction déterministe, gestion explicite des cas
 
 ### 9) Ce qu'il reste à faire
 Aucun changement aux détecteurs. Benchmark terminé. Respecter les règles.
+
+## 29 novembre 2026 - Récupération sur nouvel ordinateur et environnement de développement
+
+Contexte : nouvel ordinateur Windows, projet restauré dans C:\Users\Chahd\MONITUS. Objectif : retrouver un environnement utilisable sans toucher à l'historique Git, aux données synthétiques ni aux artéfacts ML.
+
+### 1) Vérification initiale en lecture seule
+- Racine du dépôt confirmée : C:/Users/Chahd/MONITUS, identique au dossier de travail.
+- Branche master, HEAD 4a4aca0 (fusion de la PR 1), arbre de travail propre.
+- Branches distantes présentes : origin/master, origin/HEAD, origin/feature/ml-detector et origin/feature/federated-simulation.
+- Le commit 1087ac4 de FIRAS est déjà disponible localement ; il n'a pas été consulté ni modifié. Aucun changement de branche, aucun stage, commit, push ou merge.
+
+### 2) Correction du chemin dans AGENTS.md
+- Seul le chemin obsolète C:\Users\doudaa\Documents\MONITUS a été remplacé par C:\Users\Chahd\MONITUS.
+- Toutes les autres règles sont inchangées ; le diff ne contient que cette ligne.
+
+### 3) Python et environnement virtuel
+- La commande python du PATH est un raccourci Microsoft Store inutilisable : il affiche « Python was not found ».
+- L'interpréteur réel est Python 3.12.10, installé dans C:\Users\Chahd\AppData\Local\Programs\Python\Python312. On l'appelle par son chemin complet ; le PATH Windows et les paramètres système n'ont pas été modifiés.
+- Un environnement virtuel .venv a été créé dans le projet avec cet interpréteur. Il est déjà ignoré par Git grâce à la règle .venv/ du fichier .gitignore, qui n'a pas été modifié.
+
+### 4) Dépendances installées
+- Installation uniquement dans .venv, à partir des deux fichiers du projet, sans les modifier : requirements-ml.txt et requirements-api.txt.
+- Versions obtenues : scikit-learn 1.9.1, numpy 2.5.5, scipy 1.18.1, joblib 1.6.0, cloudpickle 3.1.3, fastapi 0.162.0, httpx 0.28.1, pydantic 2.14.1, pydantic_core 2.50.1, uvicorn 0.54.0. Dépendances indirectes : starlette 1.10.0, anyio 4.16.0, httpcore 1.0.9, h11 0.16.0, certifi 2026.11.20, idna 3.20, click 8.5.1, typing-extensions 4.16.0, typing-inspection 0.4.5, annotated-types 0.8.0, annotated-doc 0.0.7, narwhals 2.29.0, opentelemetry-api 1.45.2, threadpoolctl 3.8.0. pip reste en 25.0.1, sans mise à jour.
+- Le fichier requirements-api.txt est en UTF-16LE avec BOM ; pip l'a lu correctement. Aucune conversion, aucun remplacement ni mise à jour des requirements.
+
+### 5) Vérification des imports
+- Import réussi depuis .venv pour les dix modules attendus : sklearn, numpy, scipy, joblib, cloudpickle, fastapi, httpx, pydantic, pydantic_core et uvicorn.
+- Deux erreurs de diagnostic sont survenues dans les commandes de vérification seulement : la transmission des guillemets à Python par PowerShell, puis le nom de distribution scikit-learn au lieu du module sklearn. Elles ont été corrigées sans modifier le projet.
+
+### 6) Tests réellement exécutés
+- Commande : interpréteur .venv avec unittest discover sur tests, sans entraînement ni régénération des modèles.
+- Résultat exact : 138 tests exécutés, 137 réussis, 1 échec, 0 erreur, 0 ignoré.
+- L'échec est test_imports de test_dashboard_smoke : pandas n'est pas installé. pandas n'est déclaré dans aucun fichier requirements du projet ; il n'a donc pas été installé sans autorisation. C'est le point ouvert de cette restauration.
+- Un avertissement StarletteDeprecationWarning précise que l'usage de httpx avec starlette.testclient est déprécié. Ce n'est pas un échec de test.
+
+### 7) État Git après les tests
+- Seul AGENTS.md est modifié. Les trois CSV synthétiques n'ont pas changé ; aucune restauration de fichier n'a été nécessaire.
+- Les modèles, rapports, l'API, le tableau de bord et le code fédéré n'ont pas été touchés.
+
+### 8) Incertitude et suite
+- Il faut décider si pandas doit être ajouté aux dépendances ou si le test doit être adapté. Tant que ce choix n'est pas fait, la suite complète n'est pas verte.- Note finale : l'ajout de cette entrée au journal rend LEARNED.md également modifié. L'état Git final est donc AGENTS.md et LEARNED.md, sans aucun autre fichier touché.
+## 29 novembre 2026 - Dépendances du tableau de bord
+
+La lecture de demo/dashboard.py confirme trois seules bibliothèques tierces : pandas, streamlit et plotly.graph_objects. Un fichier séparé requirements-dashboard.txt a été créé avec des plages justifiées : pandas 2.x, streamlit 1.4x (le tableau de bord utilise use_container_width), plotly 5.x. Les fichiers requirements-ml.txt et requirements-api.txt n'ont pas été modifiés.
+
+Un essai pip --dry-run a d'abord confirmé qu'aucune bibliothèque déjà installée ne serait changée. L'installation s'est faite uniquement dans .venv : pandas 2.3.3, streamlit 1.49.1 et plotly 5.24.1.
+
+Suite complète : 138 tests exécutés, 138 réussis, 0 échec, 0 erreur, 0 ignoré. L'avertissement StarletteDeprecationWarning subsiste mais ne change pas le résultat. Les modèles, rapports, CSV synthétiques, l'API et le tableau de bord n'ont pas été touchés. Aucune erreur rencontrée.

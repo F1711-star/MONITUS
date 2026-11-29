@@ -12,6 +12,6 @@ This project is built incrementally, one verified step at a time.
 - **Verify before proceeding**: Each step must be verified (e.g., files created, commands succeed) before moving to the next step.
 - **Privacy by design**: All health-related data must be aggregated and non-identifying.
 - **Safety first**: When in doubt, ask for clarification rather than assuming or fabricating.
-- **Work within scope**: Work only inside `C:\Users\doudaa\Documents\MONITUS` as specified.
+- **Work within scope**: Work only inside `C:\Users\Chahd\MONITUS` as specified.
 - **Read-only inspection when requested**: Follow exact instructions - do not create/edit/delete/install/run unless explicitly asked.
 - **Permanent learning journal**: Après TOUTE tâche d'implémentation, correction de bogue, changement de configuration ou test, mettre à jour `LEARNED.md` AVANT de finir sa réponse. Le journal doit être en français simple, garder tout l'historique (ajout uniquement), expliquer fonctions/logique, inclure exemples si utiles, ne jamais inventer d'erreurs/tests/résultats, écrire "Aucune erreur rencontrée" s'il n'y en a pas, indiquer l'incertitude si besoin, ne jamais inclure de secrets/données patients, et respecter tous les points demandés.
