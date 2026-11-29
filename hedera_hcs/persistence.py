@@ -1,0 +1,156 @@
+"""Lightweight local JSON persistence for incident evidence lifecycle."""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import threading
+from copy import deepcopy
+from pathlib import Path
+from typing import Any
+
+from .evidence import EvidenceRecord
+
+STORE_SCHEMA_VERSION = "monitus.evidence.store.v1"
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_STORE_PATH = PROJECT_ROOT / "data" / "hedera" / "evidence.json"
+
+
+class EvidenceStoreError(RuntimeError):
+    """Raised when the evidence store cannot be read or written safely."""
+
+
+class EvidenceStore:
+    """Append/replace evidence versions in a single atomic JSON file.
+
+    This is intentionally not a database: the evidence volume is small, the
+    Command Center only needs the latest record per incident, and a corrupt or
+    partially written file must never be silently replaced.
+    """
+
+    def __init__(self, path: str | Path | None = None) -> None:
+        self.path = Path(path) if path is not None else DEFAULT_STORE_PATH
+        self._lock = threading.RLock()
+
+    def _empty_document(self) -> dict[str, Any]:
+        return {"schema_version": STORE_SCHEMA_VERSION, "records": []}
+
+    def _load_unlocked(self) -> dict[str, Any]:
+        if not self.path.exists():
+            return self._empty_document()
+        try:
+            raw = self.path.read_text(encoding="utf-8")
+            document = json.loads(raw)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise EvidenceStoreError(f"Cannot read evidence store at {self.path}: {exc}") from exc
+        if not isinstance(document, dict):
+            raise EvidenceStoreError("Evidence store root must be an object")
+        if document.get("schema_version") != STORE_SCHEMA_VERSION:
+            raise EvidenceStoreError("Unsupported evidence store schema version")
+        records = document.get("records")
+        if not isinstance(records, list):
+            raise EvidenceStoreError("Evidence store records must be a list")
+        for item in records:
+            if not isinstance(item, dict):
+                raise EvidenceStoreError("Each stored evidence record must be an object")
+            EvidenceRecord.from_dict(item)
+        return document
+
+    def _write_unlocked(self, document: dict[str, Any]) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps(document, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+        fd, tmp_name = tempfile.mkstemp(prefix="evidence-", suffix=".json", dir=self.path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp_name, self.path)
+        except OSError as exc:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise EvidenceStoreError(f"Cannot write evidence store at {self.path}: {exc}") from exc
+
+    def list_records(self) -> list[EvidenceRecord]:
+        """Return all stored evidence versions, oldest first."""
+        with self._lock:
+            document = self._load_unlocked()
+            return [EvidenceRecord.from_dict(item) for item in document["records"]]
+
+    def get(
+        self,
+        incident_id: str,
+        payload_hash: str | None = None,
+        evidence_version: int | None = None,
+    ) -> EvidenceRecord | None:
+        """Return an exact evidence version, or ``None`` if absent."""
+        for record in self.list_records():
+            if record.incident_id != incident_id:
+                continue
+            if payload_hash is not None and record.payload_hash != payload_hash:
+                continue
+            if evidence_version is not None and record.evidence_version != evidence_version:
+                continue
+            return record
+        return None
+
+    def get_latest(self, incident_id: str, payload_hash: str | None = None) -> EvidenceRecord | None:
+        """Return the highest local version for an incident or payload hash."""
+        matches = [
+            record
+            for record in self.list_records()
+            if record.incident_id == incident_id
+            and (payload_hash is None or record.payload_hash == payload_hash)
+        ]
+        if not matches:
+            return None
+        return max(matches, key=lambda record: record.evidence_version)
+
+    def has_real_submission(self, incident_id: str, payload_hash: str) -> bool:
+        """Return whether a real Hedera transaction was already attempted."""
+        return any(
+            record.incident_id == incident_id
+            and record.payload_hash == payload_hash
+            and record.source == "hedera_testnet"
+            and record.transaction_id is not None
+            for record in self.list_records()
+        )
+
+    def next_version(self, incident_id: str, payload_hash: str) -> int:
+        """Return the next version number for an incident/payload-hash pair."""
+        versions = [
+            record.evidence_version
+            for record in self.list_records()
+            if record.incident_id == incident_id and record.payload_hash == payload_hash
+        ]
+        return max(versions, default=0) + 1
+
+    def upsert(self, record: EvidenceRecord) -> EvidenceRecord:
+        """Insert or replace the exact incident/payload-hash/version slot."""
+        with self._lock:
+            document = self._load_unlocked()
+            records: list[dict[str, Any]] = document["records"]
+            stored = record.to_dict()
+            for index, item in enumerate(records):
+                existing = EvidenceRecord.from_dict(item)
+                if (
+                    existing.incident_id == record.incident_id
+                    and existing.payload_hash == record.payload_hash
+                    and existing.evidence_version == record.evidence_version
+                ):
+                    records[index] = stored
+                    break
+            else:
+                records.append(stored)
+            records.sort(
+                key=lambda item: (
+                    str(item.get("incident_id", "")),
+                    str(item.get("payload_hash", "")),
+                    int(item.get("evidence_version", 1)),
+                )
+            )
+            self._write_unlocked(document)
+            return deepcopy(record)

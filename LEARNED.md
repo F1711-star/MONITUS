@@ -162,3 +162,67 @@ Relecture du générateur, reproduction déterministe, gestion explicite des cas
 
 ### 9) Ce qu'il reste à faire
 Aucun changement aux détecteurs. Benchmark terminé. Respecter les règles.
+
+---
+
+## 2026-11-29 — Sprint HEDERA HCS IMPLEMENTATION 01
+
+### 1) Objectif
+Implémenter une intégration Hedera Consensus Service (HCS) réelle et démontrable pour MONITUS, sans patient réel, sans secret, sans master, sans push, sans PR, sans déploiement de contrat et sans écriture testnet non autorisée.
+
+### 2) Travail réellement effectué
+- Création d'un worktree séparé `feature/hedera-hcs` à partir de `origin/master` (`4a4aca0`) pour ne pas toucher les modifications FL non commitées de l'autre worktree.
+- Lecture du dépôt de référence du formateur et de la documentation officielle du SDK Python Hiero.
+- Création du paquet Python `hedera_hcs/` indépendant de Streamlit.
+- Ajout de `scripts/hedera_hcs_demo.py`, `data/synthetic/hedera_incident.json`, `.env.example`, `requirements-hedera.txt` et `docs/HEDERA_HCS_INTEGRATION.md`.
+- Modification de `.gitignore` pour ignorer la persistance locale `data/hedera/`.
+
+### 3) Fonctions et logique apprises
+- `canonical.py` transforme un incident synthétique en payload canonique versionné. Les champs sont dans un ordre fixe, les hôpitaux sont triés et uniques, les dates sont `YYYY-MM-DD`, et les champs inconnus ou ambigus sont refusés. Le JSON est compact, UTF-8, sans espaces et sans `NaN`.
+- Trois empreintes distinctes sont conservées : `upstream_evidence_hash` venant de l'IA, `payload_hash` calculé sur le payload canonique, et `envelope_sha256` calculé sur les octets exacts envoyés à HCS. Il n'y a pas de hachage circulaire.
+- Seul un petit envelope `schema_version`, `incident_id`, `hash_algorithm`, `payload_hash` est destiné à HCS. Aucun contenu clinique n'est publié.
+- `offline.py` crée une preuve visiblement simulée : source `offline_simulation`, statut `simulated`, tous les identifiants Hedera restent `null`.
+- `testnet.py` charge le SDK seulement quand nécessaire, refuse mainnet/previewnet, exige un `--allow-submit` ou `--allow-topic-create` explicite, et ne remplace jamais un échec réel par une simulation.
+- `mirror.py` récupère le message exact par topic et numéro de séquence, décode la base64, compare les octets, le schéma, l'identité et le hash ancré, puis conserve le timestamp de consensus avec sa précision. Les 404, 429, timeouts et erreurs 5xx sont réessayés un nombre limité de fois puis restent récupérables.
+- `persistence.py` écrit un fichier JSON unique de façon atomique avec `os.replace`. Une sauvegarde corrompue n'est pas écrasée silencieusement. Une nouvelle version est créée quand l'incident change.
+- `service.py` fournit `get_evidence_dict(incident_id)` au futur Command Center. Les doublons réels sont bloqués. Si un identifiant de transaction a été capturé avant une exécution incertaine, l'état reste `submitted` avec note « ne pas resubmettre ».
+- Un succès de reçu n'est pas une vérification : le statut `verified` exige la vérification indépendante par Mirror Node.
+
+### 4) Résultats de tests réellement exécutés
+- Baseline avant implémentation : `Ran 138 tests ... OK`.
+- Nouveaux tests Hedera : `Ran 48 tests ... OK (skipped=1)` (le test réel opt-in est ignoré par défaut).
+- Suite complète finale : `Ran 186 tests in 3.949s ... OK (skipped=1)`.
+- Commandes utilisées avec le Python du projet :
+  - `PYTHONPATH="$PWD" .../python -m unittest discover -s tests -p 'test_*.py'`
+  - `PYTHONPATH="$PWD" .../python -m unittest discover -s tests -p 'test_hedera_*.py' -v`
+- Démo offline réellement exécutée : payload_hash `93f6fd798e77bf1c5d7e42f52264787ffb06ba7949afea1909f6101a412572c5`, statut `simulated`, source `offline_simulation`, transaction_id/topic_id/sequence_number/consensus_timestamp tous `null`.
+- Démo tamper réellement exécutée : hash modifié différent, `matches_anchored_hash=false`, `published=false`.
+- Commande `submit` sans `--allow-submit` réellement exécutée : statut `failed`, aucun identifiant Hedera, erreur d'autorisation claire. Aucun appel réseau d'écriture.
+
+### 5) Erreurs rencontrées et causes réelles
+- Le CLI utilisait `EvidenceStore.path`, qui n'existe pas sur la classe → corrigé avec `DEFAULT_STORE_PATH`.
+- La re-vérification d'un payload canonique stocké échouait parce que `schema_version` était refusé comme champ d'entrée → le schéma canonique est maintenant accepté seulement s'il est exactement `monitus.incident.v1`.
+- Le faux SDK de test n'exposait pas `transaction_id` sur la fabrique de transaction → ajout de l'attribut dans le fake ; le code réel utilisait déjà la bonne API.
+- Deux helpers de tests passaient deux fois le même argument keyword → corrigé.
+- Une expression régulière de test était sensible à la casse pour « mainnet » → corrigé avec `(?i)mainnet`.
+- La suite existante réécrit les fins de ligne des trois CSV synthétiques en CRLF. Comme c'était un effet de test et non notre travail, les trois fichiers ont été restaurés dans le worktree avant le commit. Les modifications FL de l'autre worktree n'ont pas été touchées.
+
+### 6) Exemple utile
+```python
+from hedera_hcs import HCSEvidenceService
+
+service = HCSEvidenceService()
+evidence = service.get_evidence_dict("SYN-INC-2026-11-29-REGIONAL-001")
+```
+
+### 7) État Hedera réel et incertitude
+- Exécution testnet réelle : **NON EXÉCUTÉE**. Aucune credential, topic autorisé ou autorisation d'écriture n'a été fournie.
+- Aucun identifiant de transaction, topic, séquence, timestamp de consensus ou lien explorer n'a été inventé.
+- Le SDK PyPI `hiero-sdk-python==0.3.0` a été vérifié en téléchargeant le paquet et en comparant les classes HCS avec la documentation officielle. Il n'a pas été installé dans le venv du projet afin de garder les tests normaux sans dépendance réseau.
+- Incertitude restante : le comportement exact du réseau testnet et la latence d'indexation du Mirror Node ne peuvent être confirmés qu'avec une exécution autorisée.
+
+### 8) Étapes suivantes
+- Revue technique du diff et du document d'intégration.
+- Fournir un compte testnet, une clé et un topic autorisé, puis approuver explicitement une écriture.
+- Exécuter la démo B, puis la vérification C, et seulement alors rapporter `VERIFIED ON HEDERA TESTNET`.
+- Ne pas faire de push, PR, merge, modification du dashboard ni écriture blockchain sans autorisation supplémentaire.
