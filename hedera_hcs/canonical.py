@@ -204,7 +204,7 @@ def canonical_incident(incident: Mapping[str, Any]) -> CanonicalEvidence:
     incident_id = _require_string(source, "incident_id", ID_PATTERN)
     incident_date = _incident_date(source["incident_date"])
     scenario_value = source["scenario"]
-    if scenario_value not in SUPPORTED_SCENARIOS:
+    if not isinstance(scenario_value, str) or scenario_value not in SUPPORTED_SCENARIOS:
         raise CanonicalEvidenceError(f"Unsupported scenario: {scenario_value!r}")
     scenario = str(scenario_value)
     signal_status = _require_string(source, "signal_status", SUPPORTED_SIGNAL_STATUS_PATTERN)

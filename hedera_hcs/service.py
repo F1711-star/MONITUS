@@ -3,9 +3,18 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import datetime, timezone
+from pathlib import Path
+from threading import RLock
 from typing import Any, Mapping
 
-from .canonical import CanonicalEvidence, canonical_incident, canonical_json_bytes
+from .canonical import (
+    CanonicalEvidence,
+    CanonicalEvidenceError,
+    canonical_incident,
+    canonical_json_bytes,
+    sha256_hex,
+)
 from .evidence import (
     SOURCE_HEDERA_TESTNET,
     SOURCE_OFFLINE_SIMULATION,
@@ -15,12 +24,21 @@ from .evidence import (
     STATUS_SIMULATED,
     STATUS_SUBMITTED,
     STATUS_VERIFIED,
+    EvidenceContractError,
     EvidenceRecord,
+    PublicEvidenceRecord,
+    sanitize_text,
 )
 from .mirror import MirrorNodeVerifier, MirrorVerificationResult
 from .normalize import NormalizedAssessment, NormalizationError, incident_from_assessment
 from .offline import OfflineEvidenceAdapter
-from .persistence import EvidenceStore
+from .persistence import EvidenceOverwriteError, EvidenceStore, EvidenceStoreError
+from .query import (
+    EvidenceQuery,
+    EvidenceQueryError,
+    build_evidence_query,
+    query_from_canonical_payload,
+)
 from .testnet import (
     AuthorizationError,
     ConfigurationError,
@@ -56,11 +74,14 @@ class HCSEvidenceService:
         offline_adapter: OfflineEvidenceAdapter | None = None,
         testnet_adapter: TestnetHCSAdapter | None = None,
         verifier: MirrorNodeVerifier | None = None,
+        proof_path: str | Path | None = None,
     ) -> None:
         self.store = store if store is not None else EvidenceStore()
         self.offline_adapter = offline_adapter if offline_adapter is not None else OfflineEvidenceAdapter()
         self.testnet_adapter = testnet_adapter
         self.verifier = verifier
+        self.proof_path = proof_path
+        self._publication_lock = RLock()
 
     def _testnet(self) -> TestnetHCSAdapter:
         if self.testnet_adapter is None:
@@ -74,6 +95,10 @@ class HCSEvidenceService:
         return self.verifier
 
     @staticmethod
+    def _utc_now() -> str:
+        return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    @staticmethod
     def build_material(incident: Mapping[str, Any]) -> CanonicalEvidence:
         """Return canonical payload, hashes and the exact envelope bytes."""
         return canonical_incident(incident)
@@ -82,11 +107,15 @@ class HCSEvidenceService:
     def normalize_assessment(
         assessment: Mapping[str, Any],
         *,
-        incident_id: str,
+        incident_id: str | None = None,
         scenario: str,
         upstream_evidence_hash: str | None = None,
     ) -> NormalizedAssessment:
-        """Map a real MONITUS assessment without inventing identity fields."""
+        """Map a real MONITUS assessment into the canonical v1 payload.
+
+        ``scenario`` is mandatory. If ``incident_id`` is absent, a deterministic
+        ID is derived from anchored assessment data instead of being invented.
+        """
         try:
             return incident_from_assessment(
                 assessment,
@@ -96,6 +125,22 @@ class HCSEvidenceService:
             )
         except ValueError as exc:
             raise NormalizationError(str(exc)) from exc
+
+    @staticmethod
+    def build_evidence_query(
+        assessment: Mapping[str, Any],
+        *,
+        scenario: str,
+        incident_id: str | None = None,
+        upstream_evidence_hash: str | None = None,
+    ) -> EvidenceQuery:
+        """Return the exact four-field query for one displayed assessment."""
+        return build_evidence_query(
+            assessment,
+            scenario=scenario,
+            incident_id=incident_id,
+            upstream_evidence_hash=upstream_evidence_hash,
+        )
 
     def create_offline_evidence(self, incident: Mapping[str, Any]) -> EvidenceRecord:
         """Deliberately create simulated, locally distinguishable evidence."""
@@ -114,6 +159,8 @@ class HCSEvidenceService:
             verification_status=STATUS_SIMULATED,
             source=SOURCE_OFFLINE_SIMULATION,
             incident_id=material.payload["incident_id"],
+            assessment_date=material.payload["incident_date"],
+            scenario=material.payload["scenario"],
             evidence_version=self.store.next_version(material.payload["incident_id"], material.payload_hash),
             envelope=material.envelope,
             envelope_sha256=material.envelope_sha256,
@@ -134,6 +181,9 @@ class HCSEvidenceService:
             verification_status=STATUS_PENDING,
             source=SOURCE_HEDERA_TESTNET,
             incident_id=material.payload["incident_id"],
+            network="testnet",
+            assessment_date=material.payload["incident_date"],
+            scenario=material.payload["scenario"],
             evidence_version=self.store.next_version(material.payload["incident_id"], material.payload_hash),
             envelope=material.envelope,
             envelope_sha256=material.envelope_sha256,
@@ -159,73 +209,90 @@ class HCSEvidenceService:
             raise AuthorizationError(
                 "HCS write not authorized; pass --allow-submit and use testnet only"
             )
-        material = self.build_material(incident)
-        incident_id = material.payload["incident_id"]
-        if self.store.has_real_submission(incident_id, material.payload_hash):
-            raise DuplicateSubmissionError(
-                "An identical incident payload hash already has a real Hedera attempt; "
-                "verify the existing evidence instead of resubmitting"
-            )
-        record = self.store.upsert(self._new_real_record(material))
-        adapter = self._testnet()
+        # Single-host serialization covers the check-then-write window. No
+        # external lock or database is introduced; retries are never automatic.
+        with self._publication_lock:
+            material = self.build_material(incident)
+            incident_id = material.payload["incident_id"]
+            if self.store.has_real_submission(incident_id, material.payload_hash):
+                raise DuplicateSubmissionError(
+                    "An identical incident payload hash already has a real Hedera attempt; "
+                    "verify the existing evidence instead of resubmitting"
+                )
+            adapter = self._testnet()
+            configured_topic = str(getattr(adapter.config, "topic_id", "") or "") or None
+            if configured_topic and self.store.has_logical_publication(
+                "testnet", configured_topic, incident_id, material.payload_hash
+            ):
+                raise DuplicateSubmissionError(
+                    "An identical network/topic/incident/payload publication already exists"
+                )
+            record = self.store.upsert(self._new_real_record(material))
 
-        def on_transaction_id(transaction_id: str, topic_id: str) -> None:
-            nonlocal record
-            record = self.store.upsert(
+            def on_transaction_id(transaction_id: str, topic_id: str) -> None:
+                nonlocal record
+                record = self.store.upsert(
+                    record.with_changes(
+                        transaction_id=transaction_id,
+                        topic_id=topic_id,
+                        submitted_bytes_sha256=material.envelope_sha256,
+                        verification_status=STATUS_SUBMITTED,
+                        last_error="Submission attempt recorded; outcome unknown until receipt/Mirror Node",
+                    )
+                )
+
+            try:
+                result = adapter.submit(
+                    material.envelope_bytes,
+                    allow_writes=allow_writes,
+                    on_transaction_id=on_transaction_id,
+                )
+            except AuthorizationError:
+                raise
+            except ConfigurationError as exc:
+                return self.store.upsert(
+                    record.with_changes(
+                        verification_status=STATUS_FAILED,
+                        last_error=sanitize_text(str(exc)),
+                    )
+                )
+            except SubmissionError as exc:
+                unresolved = exc.transaction_id is not None
+                return self.store.upsert(
+                    record.with_changes(
+                        transaction_id=exc.transaction_id or record.transaction_id,
+                        topic_id=record.topic_id or configured_topic,
+                        sequence_number=record.sequence_number,
+                        submitted_bytes_sha256=(
+                            material.envelope_sha256 if unresolved or exc.transaction_id else None
+                        ),
+                        verification_status=STATUS_SUBMITTED if unresolved else STATUS_FAILED,
+                        last_error=(
+                            "Submission outcome unresolved; do not resubmit automatically: "
+                            + sanitize_text(str(exc))
+                            if unresolved
+                            else sanitize_text(str(exc))
+                        ),
+                    )
+                )
+            except HederaAdapterError as exc:
+                return self.store.upsert(
+                    record.with_changes(
+                        verification_status=STATUS_FAILED,
+                        last_error=sanitize_text(str(exc)),
+                    )
+                )
+
+            return self.store.upsert(
                 record.with_changes(
-                    transaction_id=transaction_id,
-                    topic_id=topic_id,
+                    transaction_id=result.transaction_id,
+                    topic_id=result.topic_id,
+                    sequence_number=result.sequence_number,
                     submitted_bytes_sha256=material.envelope_sha256,
-                    verification_status=STATUS_SUBMITTED,
-                    last_error="Submission attempt recorded; outcome unknown until receipt/Mirror Node",
+                    verification_status=STATUS_SUBMITTED if result.status == "submitted" else STATUS_FAILED,
+                    last_error=sanitize_text(result.last_error),
                 )
             )
-
-        try:
-            result = adapter.submit(
-                material.envelope_bytes,
-                allow_writes=allow_writes,
-                on_transaction_id=on_transaction_id,
-            )
-        except AuthorizationError:
-            raise
-        except ConfigurationError as exc:
-            return self.store.upsert(
-                record.with_changes(verification_status=STATUS_FAILED, last_error=str(exc))
-            )
-        except SubmissionError as exc:
-            unresolved = exc.transaction_id is not None
-            return self.store.upsert(
-                record.with_changes(
-                    transaction_id=exc.transaction_id or record.transaction_id,
-                    topic_id=record.topic_id or str(getattr(adapter.config, "topic_id", "") or "") or None,
-                    sequence_number=record.sequence_number,
-                    submitted_bytes_sha256=(
-                        material.envelope_sha256 if unresolved or exc.transaction_id else None
-                    ),
-                    verification_status=STATUS_SUBMITTED if unresolved else STATUS_FAILED,
-                    last_error=(
-                        "Submission outcome unresolved; do not resubmit automatically: " + str(exc)
-                        if unresolved
-                        else str(exc)
-                    ),
-                )
-            )
-        except HederaAdapterError as exc:
-            return self.store.upsert(
-                record.with_changes(verification_status=STATUS_FAILED, last_error=str(exc))
-            )
-
-        return self.store.upsert(
-            record.with_changes(
-                transaction_id=result.transaction_id,
-                topic_id=result.topic_id,
-                sequence_number=result.sequence_number,
-                submitted_bytes_sha256=material.envelope_sha256,
-                verification_status=STATUS_SUBMITTED if result.status == "submitted" else STATUS_FAILED,
-                last_error=result.last_error,
-            )
-        )
 
     def verify_existing(
         self,
@@ -256,21 +323,41 @@ class HCSEvidenceService:
             expected_envelope_bytes=expected_bytes,
         )
         if result.status == STATUS_VERIFIED:
-            updated = record.with_changes(
-                verification_status=STATUS_VERIFIED,
-                consensus_timestamp=result.consensus_timestamp,
-                last_error=None,
+            retrieved_digest = (
+                sha256_hex(getattr(result, "retrieved_bytes", None))
+                if getattr(result, "retrieved_bytes", None) is not None
+                else None
             )
+            if retrieved_digest is not None and retrieved_digest != record.envelope_sha256:
+                updated = record.with_changes(
+                    verification_status=STATUS_MISMATCH,
+                    consensus_timestamp=None,
+                    last_error="Retrieved HCS bytes differ from the locally recorded envelope",
+                )
+            else:
+                updated = record.with_changes(
+                    verification_status=STATUS_VERIFIED,
+                    consensus_timestamp=result.consensus_timestamp,
+                    retrieved_bytes_sha256=retrieved_digest or record.retrieved_bytes_sha256,
+                    verified_at=self._utc_now(),
+                    last_error=None,
+                )
         elif result.status == STATUS_MISMATCH:
             updated = record.with_changes(
                 verification_status=STATUS_MISMATCH,
                 consensus_timestamp=None,
-                last_error=result.reason,
+                last_error=sanitize_text(result.reason),
+            )
+        elif result.status == STATUS_FAILED:
+            updated = record.with_changes(
+                verification_status=STATUS_FAILED,
+                consensus_timestamp=None,
+                last_error=sanitize_text(result.reason) or "Mirror verification failed definitively",
             )
         else:
             updated = record.with_changes(
                 verification_status=STATUS_SUBMITTED,
-                last_error=result.reason or "Mirror Node verification is still pending",
+                last_error=sanitize_text(result.reason) or "Mirror Node verification is still pending",
             )
         return self.store.upsert(updated)
 
@@ -383,21 +470,41 @@ class HCSEvidenceService:
             expected_consensus_timestamp=lookup.consensus_timestamp,
         )
         if result.status == STATUS_VERIFIED:
-            final = updated.with_changes(
-                verification_status=STATUS_VERIFIED,
-                consensus_timestamp=result.consensus_timestamp,
-                last_error=None,
+            retrieved_digest = (
+                sha256_hex(getattr(result, "retrieved_bytes", None))
+                if getattr(result, "retrieved_bytes", None) is not None
+                else None
             )
+            if retrieved_digest is not None and retrieved_digest != updated.envelope_sha256:
+                final = updated.with_changes(
+                    verification_status=STATUS_MISMATCH,
+                    consensus_timestamp=None,
+                    last_error="Retrieved HCS bytes differ from the locally recorded envelope",
+                )
+            else:
+                final = updated.with_changes(
+                    verification_status=STATUS_VERIFIED,
+                    consensus_timestamp=result.consensus_timestamp,
+                    retrieved_bytes_sha256=retrieved_digest or updated.retrieved_bytes_sha256,
+                    verified_at=self._utc_now(),
+                    last_error=None,
+                )
         elif result.status == STATUS_MISMATCH:
             final = updated.with_changes(
                 verification_status=STATUS_MISMATCH,
                 consensus_timestamp=None,
-                last_error=result.reason,
+                last_error=sanitize_text(result.reason),
+            )
+        elif result.status == STATUS_FAILED:
+            final = updated.with_changes(
+                verification_status=STATUS_FAILED,
+                consensus_timestamp=None,
+                last_error=sanitize_text(result.reason) or "Mirror verification failed definitively",
             )
         else:
             final = updated.with_changes(
                 verification_status=STATUS_SUBMITTED,
-                last_error=result.reason or "Recovery verification is still pending",
+                last_error=sanitize_text(result.reason) or "Recovery verification is still pending",
             )
         return self.store.upsert(final)
 
@@ -409,6 +516,81 @@ class HCSEvidenceService:
         """Return the stable JSON object for a dashboard or API consumer."""
         record = self.get_latest_evidence(incident_id)
         return record.to_dict() if record is not None else None
+
+    def get_public_evidence_dict(self, incident_id: str) -> dict[str, Any] | None:
+        """Return the exact public schema for the preferred internal record."""
+        record = self.get_latest_evidence(incident_id)
+        return self._public_record(record).to_dict() if record is not None else None
+
+    @staticmethod
+    def _public_record(record: EvidenceRecord) -> PublicEvidenceRecord:
+        """Project a record, reducing an unverifiable claim to an error state."""
+        try:
+            return record.to_public_record()
+        except EvidenceContractError as exc:
+            changed = record.with_changes(
+                verification_status=STATUS_MISMATCH,
+                last_error=sanitize_text(str(exc)),
+            )
+            return changed.to_public_record()
+
+    def get_matching_evidence(self, query: EvidenceQuery) -> PublicEvidenceRecord | None:
+        """Return exact evidence for a query, or ``None`` when nothing matches.
+
+        This read-only provider never writes persistence, loads credentials,
+        submits a transaction or falls back to date-only/incident-only/latest
+        matching. A validated public proof is used only when its four query
+        fields match exactly.
+        """
+        if not isinstance(query, EvidenceQuery):
+            raise EvidenceQueryError("get_matching_evidence requires an EvidenceQuery")
+
+        try:
+            stored = self.store.get_exact(query.incident_id, query.payload_hash)
+        except (EvidenceStoreError, EvidenceContractError, CanonicalEvidenceError):
+            # A corrupt or legacy local store is never trusted and never
+            # silently rewritten by a read-only dashboard rerun.
+            stored = None
+        if stored is not None:
+            payload = stored.canonical_payload
+            if (
+                payload.get("incident_date") == query.assessment_date
+                and payload.get("scenario") == query.scenario
+            ):
+                return self._public_record(stored)
+
+        from .portable import PublicProofError, load_public_proof
+
+        try:
+            proof = load_public_proof(self.proof_path)
+        except (PublicProofError, EvidenceContractError, CanonicalEvidenceError):
+            return None
+        if proof.query != query:
+            return None
+        return proof.record.to_public_record()
+
+    def import_public_proof(
+        self,
+        path: str | Path | None = None,
+        *,
+        allow_overwrite: bool = False,
+    ) -> EvidenceRecord:
+        """Validate the public artifact and optionally import it into a store.
+
+        Import is an explicit operation. It never runs during evidence
+        retrieval and refuses to overwrite valid genuine evidence by default.
+        """
+        from .portable import load_public_proof
+
+        proof = load_public_proof(path)
+        return self.store.import_record(proof.record, allow_overwrite=allow_overwrite)
+
+    def reverify_public_proof(self, path: str | Path | None = None, *, verifier: MirrorNodeVerifier | None = None):
+        """Explicit read-only Mirror Node re verification of the public proof."""
+        from .portable import reverify_public_proof, load_public_proof
+
+        proof = load_public_proof(path if path is not None else self.proof_path)
+        return reverify_public_proof(proof, verifier=verifier)
 
     def local_integrity_matches(self, incident: Mapping[str, Any], record: EvidenceRecord) -> bool:
         """Compare a locally modified incident with an anchored payload hash."""

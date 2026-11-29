@@ -318,3 +318,120 @@ Le Sprint 01 prouvait seulement le fonctionnement hors ligne. Il fallait vérifi
 - Terminer la revue finale du diff et des secrets.
 - Commiter puis pousser uniquement la branche `feature/hedera-hcs`, sans force-push, sans PR et sans fusion.
 - Ne jamais relancer `submit` sur le store Sprint 02 : la protection anti-doublon doit bloquer la même preuve. Pour toute vérification future, utiliser `verify` ou `recover` avec `--store data/hedera/evidence-sprint02.json`.
+
+---
+
+## 2026-11-29 — Sprint HEDERA HCS 03 : contrat de preuve exact et portabilité
+
+### 1) Date et numéro d'étape
+- Date : 2026-11-29
+- Étape : Sprint HCS 03, après la preuve testnet réelle du Sprint 02.
+
+### 2) Ce que nous avons fait et quels fichiers ont changé
+- Branche `feature/hedera-hcs` vérifiée avant modification ; `master`, `main`, `feature/command-center`, `demo/dashboard.py` et la PR #2 n'ont pas été modifiés.
+- Branche distante `origin/feature/command-center` inspectée en lecture seule au commit exact `832d02b3ddd5dd9fb53b89b81130a8cafe7738b1` ; aucun checkout de cette branche n'a été fait.
+- Ajout de `hedera_hcs/query.py` : requête typée à quatre champs (`assessment_date`, `scenario`, `incident_id`, `payload_hash`), sans repli faible.
+- Ajout de `hedera_hcs/portable.py` : lecture validée de la preuve publique inchangée et ré-vérification Mirror explicite en lecture seule.
+- Modification de `hedera_hcs/normalize.py` : scénario obligatoire, identifiant d'incident dérivé de façon déterministe quand il est absent, rapport `anchored_fields` / `unanchored_fields`.
+- Modification de `hedera_hcs/evidence.py` : projection publique exacte `monitus.evidence-record.v1`, séparation avec l'enregistrement interne, validation des états, sources et URLs.
+- Modification de `hedera_hcs/persistence.py` : sélection exacte déterministe, clé logique anti-doublon et import protégé.
+- Modification de `hedera_hcs/service.py` et `hedera_hcs/__init__.py` : API de requête, fournisseur exact en lecture seule, import et ré-vérification de la preuve.
+- Ajout de `tests/test_hedera_sprint03.py` (32 tests), de `docs/HEDERA_EVIDENCE_CONTRACT_V1.md` (PROPOSED) et mise à jour de `docs/HEDERA_HCS_INTEGRATION.md`.
+- `docs/evidence/hedera-testnet-proof.json` n'a pas été modifié. Ajout de ce journal. Aucun secret ni donnée patient réelle n'a été écrit.
+
+### 3) Pourquoi nous devions le faire
+La preuve Sprint 02 était réelle mais isolée. Il fallait la rendre consultable par un futur consommateur sans inventer d'identité, sans exposer de clé, sans dépendre du store local ignoré et sans attacher un ancien incident synthétique à une évaluation différente du Command Center.
+
+### 4) Comment ça fonctionne, expliqué simplement
+- Une date seule ne suffit pas : deux scénarios peuvent exister le même jour. La requête contient donc toujours la date, le scénario choisi explicitement, l'identifiant d'incident et le hash exact de la version canonique.
+- Quand l'évaluation ne possède pas d'identifiant, `derive_incident_id` mélange seulement les données anonymisées et ancrées : scénario, date, statut, hôpitaux triés et éventuel digest amont. Le résultat est stable après redémarrage ; ce n'est jamais un UUID aléatoire.
+- `monitus.incident.v1` et le hachage canonique n'ont pas changé. Une seule implémentation (`hedera_hcs.canonical`) calcule les octets et empreintes.
+- Le public reçoit un objet `monitus.evidence-record.v1` précis. Les sept champs historiques sont conservés. Les champs internes restent locaux. Il n'existe pas de second champ `state`.
+- Les états persistés sont `pending`, `simulated`, `submitted`, `verified`, `mismatch` et `failed`. Les libellés `missing` et `unavailable` appartiennent seulement à l'interface et ne sont jamais enregistrés comme statut.
+- Un enregistrement réel prime sur une simulation plus récente ; toutes les versions restent consultables et un `mismatch` postérieur reste visible.
+- `get_matching_evidence` ne écrit rien, ne charge pas de credentials, ne fait pas de requête réseau et ne retombe jamais sur une correspondance plus faible. Si aucun store local n'est utilisable, la preuve publique validée sert uniquement en cas d'égalité exacte des quatre champs.
+- Exemple utile :
+  ```python
+  from hedera_hcs import build_evidence_query, HCSEvidenceService
+
+  query = build_evidence_query(assessment, scenario="regional_outbreak")
+  record = HCSEvidenceService().get_matching_evidence(query)
+  ```
+
+### 5) Nouveaux concepts appris
+- Une requête par date est ambiguë : le scénario fait partie de l'identité logique, même quand l'évaluation du Command Center ne le porte pas.
+- Une preuve capturée et une re-vérification réseau en direct sont deux affirmations différentes. La preuve publique n'invente pas `verified_at` ; elle n'a qu'une date de capture.
+- Il faut séparer l'enregistrement interne complet de l'objet public exact consommé par un tableau de bord.
+- Un store local corrompu ou obsolète ne doit jamais être réparé silencieusement par une simple lecture.
+- `HashScan` n'a pas fourni d'URL vérifiée ; `explorer_url` reste donc `null`, seules les URLs Mirror Node vérifiées sont exposées.
+
+### 6) Erreurs rencontrées et causes réelles
+- **Erreur 1** : le validateur de preuve refusait initialement `writes_executed=false`. Cause réelle : test booléen inversé. Correction : refuser uniquement `true`.
+- **Erreur 2** : la validation d'URL refusait l'URL Mirror avec `?timestamp=...`. Cause réelle : interdiction trop large des paramètres de requête. Correction : conserver l'hôte HTTPS autorisé et interdire seulement credentials et fragments.
+- **Erreur 3** : la lecture manuelle a échoué à cause de l'ancien store ignoré `data/hedera/evidence.json`, non conforme au contrat actuel. Cause réelle : données de test anciennes, pas la preuve publique. Correction : attraper l'erreur du store en lecture seule, jamais l'écraser, puis utiliser la preuve validée uniquement sur correspondance exacte.
+- **Erreur 4** : un test de concurrence supposait que les deux soumissions retournent un enregistrement. Cause réelle : la protection anti-doublon lève correctement `DuplicateSubmissionError` pour la seconde. Correction : le test accepte maintenant un enregistrement et une erreur attendue.
+- **Erreur 5** : suite complète intermédiaire dans le `.venv` du projet : `Ran 235 tests`, `FAILED (errors=1, skipped=1)`. Cause réelle : `mock.patch("hiero_sdk_python.Client", create=True)` essaie d'importer un module absent de cet environnement. Correction : patcher `sys.modules` avec `None` ; aucune dépendance installée.
+- **Erreur 6** : la suite complète a modifié les fins de ligne de trois CSV synthétiques. Cause réelle : écriture de fichiers par des tests existants. Correction : restauration via `git checkout --` et vérification que le contenu était identique.
+
+### 7) Comment nous les avons corrigées et pourquoi
+- Chaque correction a été ajoutée avec un test de non-régression dans `tests/test_hedera_sprint03.py`.
+- La preuve publique est validée avant toute utilisation : hash canonique, enveloppe, octets soumis/reçus, correspondance transaction/topic/timestamp et absence de champs secrets.
+- La lecture exacte ne modifie aucun état ; l'import dans un store reste une opération explicite et protégée contre le remplacement d'une preuve réelle.
+
+### 8) Résultats réels des commandes et tests exécutés
+- Module Sprint 03 avec le `.venv` du worktree : `Ran 41 tests`, `OK` — 41 réussis, 0 échec, 0 erreur, 0 ignoré.
+- Module Sprint 03 avec le `.venv` du projet : `Ran 41 tests`, `OK` — 41 réussis, 0 échec, 0 erreur, 0 ignoré.
+- Suite Hedera combinée avec le `.venv` du worktree : `Ran 106 tests`, `OK (skipped=1)` — 105 réussis, 0 échec, 0 erreur, 1 ignoré volontairement.
+- Suite complète avec le `.venv` du projet : `Ran 244 tests`, `OK (skipped=1)` — 243 réussis, 0 échec, 0 erreur, 1 ignoré.
+- Les anciens comptes corrects restent : Sprint 02 Hedera `65 découverts, 64 réussis, 1 ignoré` ; suite complète Sprint 02 `203 découverts, 202 réussis, 1 ignoré`. Aucun test ignoré n'est compté comme réussi.
+- Preuve publique lue sans `.env` ni store ignoré : `verification_status=verified`, `explorer_url=null`, `verified_at=null`, URL Mirror de transaction exposée.
+- Évaluation réelle `2024-03-18` du scénario `regional_outbreak` : identifiant dérivé `INC-A0F33A2EA29DDEE2167FE988`, payload hash `4ec508725a452768c05a42a52a305141ac05c2e81f4a5a25bf04433edc90277a`, aucune correspondance avec la preuve historique.
+
+### 9) Incertitude et état réel
+- Aucune nouvelle écriture Hedera : aucun topic, message HCS, contrat, mainnet, previewnet, portefeuille ou déploiement.
+- Aucune PR créée ou fusionnée, aucun force-push, aucune modification du dashboard ni des branches protégées.
+- La ré-vérification Mirror en direct a été implémentée et testée avec des réponses simulées ; elle n'a pas été relancée contre le réseau pendant ce sprint.
+- Le contrat partagé reste **PROPOSED** : l'intégration de bout en bout n'est pas terminée tant que l'équipe Command Center n'a pas accepté les changements côté dashboard.
+- La preuve historique est un incident synthétique autonome de 2026. Elle n'est pas une preuve d'une évaluation réelle de 2024 et ne doit pas être réinterprétée.
+
+### 10) Ce qu'il reste à faire
+- Examiner le diff complet et scanner les secrets avant commit.
+- Commiter puis pousser uniquement `feature/hedera-hcs`, sans force-push ni PR.
+- Attendre l'accord technique conjoint avant tout changement `demo/dashboard.py` ou toute publication réelle sur HCS.
+
+### 11) Correction après revue finale (ajout)
+- Trois défauts réels ont été trouvés par une relecture indépendante avant commit.
+- **Défaut A** : `query_from_canonical_payload` cherchait `payload_hash` dans le payload canonique. Cause réelle : ce payload ne contient jamais sa propre empreinte. Correction : recalculer le hash avec `canonical_incident`, puis comparer la requête à celle de la preuve.
+- **Défaut B** : un store local avec un ancien enregistrement invalide pouvait lever `CanonicalEvidenceError` au lieu d'être ignoré en lecture seule. Cause réelle : la validation du store ne convertissait pas toutes les erreurs de contrat. Correction : `EvidenceStore` transforme ces erreurs en `EvidenceStoreError`, et le service les ignore sans réécrire le fichier.
+- **Défaut C** : la re-vérification Mirror pouvait laisser passer le statut interne `pending`. Cause réelle : le statut du vérificateur était copié sans conversion. Correction : `pending` devient `submitted`, `failed` reste `failed`, `mismatch` reste `mismatch`, et tout statut inconnu devient `mismatch`.
+- Trois tests de non-régression ont été ajoutés. Comptes réels après cette première correction : module Sprint 03 `35 réussis`, suite Hedera `100 découverts / 99 réussis / 1 ignoré`, suite complète `238 découverts / 237 réussis / 1 ignoré`. Ces comptes sont remplacés par les comptes finaux de la section 12.
+
+### 12) Seconde relecture et comptes finaux (ajout)
+- Une seconde relecture en lecture seule a trouvé trois groupes de défauts supplémentaires avant commit.
+- **Défaut D** : une valeur corrompue non hachable dans `verification_status` ou `source` pouvait lever `TypeError` au lieu d'une erreur de contrat. Cause réelle : tests d'appartenance sur des ensembles sans contrôle de type. Correction : `EvidenceRecord` et `PublicEvidenceRecord` vérifient d'abord le type `str`.
+- **Défaut E** : un artefact de preuve qui lève `CanonicalEvidenceError` pouvait interrompre le fournisseur en lecture seule. Cause réelle : `load_public_proof` n'était pas entouré de cette erreur. Correction : `get_matching_evidence` retourne `None` pour cette erreur, sans écriture ni repli faible.
+- **Défaut F** : un statut `failed` du vérificateur Mirror était enregistré comme `submitted`. Cause réelle : seules les branches `verified` et `mismatch` étaient explicites. Correction : `verify_existing` et `recover_existing` persistent maintenant `failed`.
+- Erreur réelle pendant l'ajout du test de récupération : le premier essai a affiché `AssertionError: 'submitted' != 'failed'`. Cause réelle : la branche `STATUS_FAILED` avait été ajoutée à `verify_existing` mais pas à `recover_existing`. Correction : ajout explicite de la branche dans `recover_existing`.
+- Quatre tests de non-régression supplémentaires ont été ajoutés (valeurs non hachables, erreur canonique de la preuve, échec persisté après vérification, échec persisté après récupération).
+- Comptes observés après la seconde relecture : module Sprint 03 `Ran 39 tests`, `OK` — 39 réussis ; suite Hedera combinée `Ran 104 tests`, `OK (skipped=1)` — 103 réussis et 1 ignoré volontairement ; suite complète `Ran 242 tests`, `OK (skipped=1)` — 241 réussis et 1 ignoré. Ces comptes sont remplacés par les comptes finaux de la section 13.
+- La suite complète a de nouveau modifié les fins de ligne de trois CSV synthétiques ; ces fichiers ont été restaurés avec `git checkout --` et ne font pas partie du diff final.
+- Aucun secret, donnée patient réelle, nouveau topic, message HCS, contrat, portefeuille, déploiement, PR, fusion, force-push ou modification de branche protégée n'a été ajouté. `demo/dashboard.py` et `docs/evidence/hedera-testnet-proof.json` restent inchangés.
+- Le contrat partagé reste **PROPOSED**. L'intégration de bout en bout n'est pas déclarée terminée tant que l'équipe Command Center n'a pas accepté les changements côté dashboard.
+
+### 13) Troisième relecture, corruption supplémentaire et comptes définitifs (ajout)
+- Une troisième relecture en lecture seule a trouvé deux chemins de corruption qui pouvaient encore faire lever une exception Python non contractuelle pendant une lecture du store local.
+- **Défaut G** : `verified_at` pouvait être un nombre. Cause réelle : `fullmatch` était appelé sans vérifier que la valeur était une chaîne. Correction : exiger `str` avant la validation du format.
+- **Défaut H** : `canonical_payload` pouvait être une liste. Cause réelle : le code appelait `.get()` avant d'exiger un objet. Correction : refuser tout `canonical_payload` qui n'est pas un dictionnaire.
+- Un test de non-régression avec deux variantes (`verified_at` numérique et `canonical_payload` en liste) a été ajouté. Le fournisseur retourne la preuve publique exacte et le fichier local corrompu reste inchangé.
+- Comptes observés après la troisième relecture : module Sprint 03 `Ran 40 tests`, `OK` — 40 réussis ; suite Hedera combinée `Ran 105 tests`, `OK (skipped=1)` — 104 réussis et 1 ignoré volontairement ; suite complète `Ran 243 tests`, `OK (skipped=1)` — 242 réussis et 1 ignoré. Ces comptes sont remplacés par les comptes finaux de la section 14.
+- Les trois CSV synthétiques modifiés par la suite complète ont été restaurés une nouvelle fois ; ils ne font pas partie du commit.
+- Aucune erreur réseau n'a été rencontrée : la ré-vérification live reste testée avec des réponses simulées uniquement. Aucune nouvelle écriture Hedera, clé, donnée patient réelle, PR, fusion, force-push ou modification protégée n'a été ajoutée.
+
+### 14) Quatrième relecture, scénario non hachable et comptes finaux (ajout)
+- Une quatrième relecture en lecture seule a trouvé un dernier chemin de corruption : un scénario sous forme de liste ou de dictionnaire pouvait lever `TypeError` lors d'un test d'appartenance.
+- **Défaut I** : `canonical_incident` vérifiait `scenario` dans l'ensemble des scénarios avant d'exiger une chaîne. Cause réelle : appartenance à un `frozenset` avec une valeur non hachable. Correction : exiger `str` avant l'appartenance.
+- **Défaut J** : `EvidenceQuery` avait le même risque. Correction : exiger `str` et lever `EvidenceQueryError`.
+- Deux tests de non-régression ont été ajoutés : un store corrompu avec `canonical_payload.scenario=[]` est ignoré sans réécriture, et une requête avec un scénario non hachable lève une erreur de contrat au lieu d'un `TypeError`.
+- Comptes finaux réellement observés : module Sprint 03 `Ran 41 tests`, `OK` — 41 réussis ; suite Hedera combinée `Ran 106 tests`, `OK (skipped=1)` — 105 réussis et 1 ignoré volontairement ; suite complète `Ran 244 tests`, `OK (skipped=1)` — 243 réussis et 1 ignoré. Aucun test ignoré n'est compté comme réussi.
+- Les CSV modifiés par la suite complète ont été restaurés. Aucune erreur réseau, aucun secret, aucune donnée patient réelle, aucune écriture Hedera supplémentaire, aucune PR, fusion, force-push ou modification de branche protégée n'a été ajoutée.
+- Le contrat reste **PROPOSED** ; l'intégration de bout en bout n'est pas déclarée terminée.

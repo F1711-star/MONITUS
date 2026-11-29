@@ -23,6 +23,8 @@ from .canonical import (
     sha256_hex,
 )
 from .evidence import (
+    EVIDENCE_RECORD_SCHEMA_VERSION,
+    PUBLIC_EVIDENCE_FIELDS,
     REQUIRED_EVIDENCE_FIELDS,
     SOURCE_HEDERA_TESTNET,
     SOURCE_OFFLINE_SIMULATION,
@@ -33,9 +35,22 @@ from .evidence import (
     STATUS_SUBMITTED,
     STATUS_VERIFIED,
     VERIFICATION_STATUSES,
+    EvidenceContractError,
     EvidenceRecord,
+    PublicEvidenceRecord,
 )
-from .normalize import NormalizationError, NormalizedAssessment, incident_from_assessment
+from .normalize import (
+    NormalizationError,
+    NormalizedAssessment,
+    derive_incident_id,
+    incident_from_assessment,
+)
+from .query import (
+    EvidenceQuery,
+    EvidenceQueryError,
+    build_evidence_query,
+    query_from_canonical_payload,
+)
 from .service import (
     DuplicateSubmissionError,
     HCSEvidenceService,
@@ -46,6 +61,10 @@ __all__ = [
     "CanonicalEvidence",
     "CanonicalEvidenceError",
     "ENVELOPE_SCHEMA_VERSION",
+    "EVIDENCE_RECORD_SCHEMA_VERSION",
+    "EvidenceContractError",
+    "EvidenceQuery",
+    "EvidenceQueryError",
     "EvidenceRecord",
     "HCSEvidenceService",
     "HCSEvidenceServiceError",
@@ -53,6 +72,7 @@ __all__ = [
     "INCIDENT_SCHEMA_VERSION",
     "NormalizationError",
     "NormalizedAssessment",
+    "PUBLIC_EVIDENCE_FIELDS",
     "REQUIRED_EVIDENCE_FIELDS",
     "SOURCE_HEDERA_TESTNET",
     "SOURCE_OFFLINE_SIMULATION",
@@ -63,11 +83,15 @@ __all__ = [
     "STATUS_SUBMITTED",
     "STATUS_VERIFIED",
     "VERIFICATION_STATUSES",
+    "PublicEvidenceRecord",
     "build_envelope",
     "build_envelope_bytes",
+    "build_evidence_query",
     "canonical_incident",
     "canonical_json_bytes",
+    "derive_incident_id",
     "incident_from_assessment",
     "parse_envelope",
+    "query_from_canonical_payload",
     "sha256_hex",
 ]

@@ -10,7 +10,8 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from .evidence import EvidenceRecord
+from .canonical import CanonicalEvidenceError
+from .evidence import SOURCE_HEDERA_TESTNET, EvidenceContractError, EvidenceRecord
 
 STORE_SCHEMA_VERSION = "monitus.evidence.store.v1"
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -19,6 +20,10 @@ DEFAULT_STORE_PATH = PROJECT_ROOT / "data" / "hedera" / "evidence.json"
 
 class EvidenceStoreError(RuntimeError):
     """Raised when the evidence store cannot be read or written safely."""
+
+
+class EvidenceOverwriteError(EvidenceStoreError):
+    """Raised when an untrusted operation would replace valid evidence."""
 
 
 class EvidenceStore:
@@ -32,6 +37,7 @@ class EvidenceStore:
     def __init__(self, path: str | Path | None = None) -> None:
         self.path = Path(path) if path is not None else DEFAULT_STORE_PATH
         self._lock = threading.RLock()
+        self._publication_lock = threading.RLock()
 
     def _empty_document(self) -> dict[str, Any]:
         return {"schema_version": STORE_SCHEMA_VERSION, "records": []}
@@ -54,7 +60,12 @@ class EvidenceStore:
         for item in records:
             if not isinstance(item, dict):
                 raise EvidenceStoreError("Each stored evidence record must be an object")
-            EvidenceRecord.from_dict(item)
+            try:
+                EvidenceRecord.from_dict(item)
+            except (EvidenceContractError, CanonicalEvidenceError) as exc:
+                raise EvidenceStoreError(
+                    f"Stored evidence record is invalid: {type(exc).__name__}"
+                ) from exc
         return document
 
     def _write_unlocked(self, document: dict[str, Any]) -> None:
@@ -124,6 +135,38 @@ class EvidenceStore:
         candidates = [record for record in matches if self._source_priority(record) == best_priority]
         return max(candidates, key=lambda record: record.evidence_version)
 
+    def get_exact(self, incident_id: str, payload_hash: str) -> EvidenceRecord | None:
+        """Deterministically select one exact incident/payload-hash record.
+
+        Genuine Hedera records outrank simulations. Within one source, the
+        highest evidence version wins; a later version therefore cannot be
+        hidden by an older verified or submitted record. The status name is a
+        final tie-break only for records sharing one version.
+        """
+        matches = [
+            record
+            for record in self.list_records()
+            if record.incident_id == incident_id and record.payload_hash == payload_hash
+        ]
+        if not matches:
+            return None
+        status_order = {
+            "mismatch": 5,
+            "failed": 4,
+            "submitted": 3,
+            "pending": 2,
+            "verified": 1,
+            "simulated": 0,
+        }
+        return max(
+            matches,
+            key=lambda record: (
+                self._source_priority(record),
+                record.evidence_version,
+                status_order.get(record.verification_status, -1),
+            ),
+        )
+
     def has_real_submission(self, incident_id: str, payload_hash: str) -> bool:
         """Return whether a real Hedera transaction was already attempted."""
         return any(
@@ -142,6 +185,48 @@ class EvidenceStore:
             if record.incident_id == incident_id and record.payload_hash == payload_hash
         ]
         return max(versions, default=0) + 1
+
+    def has_logical_publication(
+        self,
+        network: str,
+        topic_id: str,
+        incident_id: str,
+        payload_hash: str,
+    ) -> bool:
+        """Check the proposed logical publication uniqueness key.
+
+        Offline simulations have no network or topic and therefore never block
+        a genuine publication. Any real attempt, verified or unresolved, does.
+        """
+        return any(
+            record.network == network
+            and record.topic_id == topic_id
+            and record.incident_id == incident_id
+            and record.payload_hash == payload_hash
+            and record.source == SOURCE_HEDERA_TESTNET
+            and record.transaction_id is not None
+            for record in self.list_records()
+        )
+
+    def import_record(
+        self,
+        record: EvidenceRecord,
+        *,
+        allow_overwrite: bool = False,
+    ) -> EvidenceRecord:
+        """Import external evidence without silently replacing valid records."""
+        with self._lock:
+            existing = self.get(record.incident_id, record.payload_hash, record.evidence_version)
+            if existing is not None and not allow_overwrite:
+                if existing.source == SOURCE_HEDERA_TESTNET and record.source != SOURCE_HEDERA_TESTNET:
+                    raise EvidenceOverwriteError(
+                        "An offline record cannot replace genuine Hedera evidence"
+                    )
+                if existing.verification_status in ("verified", "submitted", "mismatch"):
+                    raise EvidenceOverwriteError(
+                        "Refusing to overwrite existing valid evidence without explicit authorization"
+                    )
+            return self.upsert(record)
 
     def upsert(self, record: EvidenceRecord) -> EvidenceRecord:
         """Insert or replace the exact incident/payload-hash/version slot."""

@@ -12,8 +12,14 @@ the Mirror Node REST API in fresh processes. A sanitized public artifact is at
 
 No mainnet or previewnet transaction was created. No smart contract, wallet or
 deployment was involved. No real patient data, private key, PR creation, merge
-or dashboard modification was part of this sprint. The dashboard contract below
-remains **PROPOSED** until the consuming team confirms it.
+or dashboard modification was part of this sprint.
+
+**Status of Sprint 03:** a small, credential-free, exact-match compatibility
+layer was added so a future consumer can request one assessment/version without
+Hedera logic. The public proof artifact was not rewritten, no new HCS message
+was submitted and no topic/contract was created. The shared contract is
+`docs/HEDERA_EVIDENCE_CONTRACT_V1.md`; it remains **PROPOSED** until the
+consuming team confirms it.
 
 ## 1. Architecture and module responsibilities
 
@@ -25,8 +31,9 @@ authoritative Python SDK `hiero-sdk-python` and keeps a clean programmatic
 facade.
 
 ```text
+Publication path:
 AI assessment (synthetic or anonymized)
-  -> hedera_hcs.normalize.incident_from_assessment (explicit identity fields)
+  -> hedera_hcs.normalize.incident_from_assessment (explicit scenario, stable ID)
   -> hedera_hcs.canonical.canonical_incident
   -> deterministic canonical payload + SHA-256 payload_hash
   -> minimal HCS envelope {"schema_version","incident_id","hash_algorithm","payload_hash"}
@@ -35,19 +42,28 @@ AI assessment (synthetic or anonymized)
   -> hedera_hcs.mirror.MirrorNodeVerifier.verify (read-only)
   -> hedera_hcs.evidence.EvidenceRecord
   -> hedera_hcs.persistence.EvidenceStore
-  -> consumer calls HCSEvidenceService.get_evidence_dict(incident_id)
+
+Read path:
+selected assessment + explicit scenario
+  -> hedera_hcs.query.build_evidence_query
+  -> four-field EvidenceQuery (date, scenario, incident_id, payload_hash)
+  -> HCSEvidenceService.get_matching_evidence (read-only, exact match)
+  -> local store OR unchanged docs/evidence/hedera-testnet-proof.json
+  -> PublicEvidenceRecord / monitus.evidence-record.v1
 ```
 
 | Module | Responsibility |
 |---|---|
 | `hedera_hcs/canonical.py` | Strict incident validation, canonical JSON bytes, payload hash, minimal HCS envelope, strict envelope parser. |
-| `hedera_hcs/normalize.py` | Maps real MONITUS assessment fields without inventing incident ID, scenario or upstream digest; reports unanchored fields. |
-| `hedera_hcs/evidence.py` | Stable dashboard contract and strict status/source validation. |
+| `hedera_hcs/normalize.py` | Maps real MONITUS assessment fields with explicit scenario, stable derived incident ID when absent, and anchored/unanchored reporting. |
+| `hedera_hcs/query.py` | Typed four-field `EvidenceQuery`; exact identity/version construction with no weaker fallback. |
+| `hedera_hcs/evidence.py` | Internal record plus exact `monitus.evidence-record.v1` public projection and strict status/source/URL validation. |
 | `hedera_hcs/offline.py` | Explicit no-network simulation; never creates real Hedera metadata. |
 | `hedera_hcs/testnet.py` | Lazy SDK loading, testnet-only client, explicit private-key parser selection, opt-in submission, receipts, account checks and topic creation. |
 | `hedera_hcs/mirror.py` | Exact topic/sequence retrieval, base64 decode, schema/byte/hash comparison, bounded retries, consensus timestamp, transaction/timestamp correlation and topic/account metadata. |
-| `hedera_hcs/persistence.py` | Atomic local JSON storage, canonical key order preservation, duplicate protection, versioning and source priority. |
-| `hedera_hcs/service.py` | Facade for normalization, submission, verification, recovery and retrieval. |
+| `hedera_hcs/persistence.py` | Atomic local JSON storage, canonical key order preservation, deterministic exact selection, duplicate protection and guarded import. |
+| `hedera_hcs/portable.py` | Credential-free validation and portable loading of the unchanged public proof; explicit read-only Mirror re-verification. |
+| `hedera_hcs/service.py` | Facade for normalization, exact query construction, read-only retrieval, submission, verification, recovery and proof import. |
 | `scripts/hedera_hcs_demo.py` | CLI for offline, authorized testnet, verification-only, recovery, tamper and topic-creation demonstrations. |
 | `scripts/hedera_sdk_runtime_check.py` | No-write validation of the pinned SDK API surface. |
 | `scripts/hedera_account_check.py` | Read-only account check with Mirror Node fallback plus optional topic check. |
@@ -310,7 +326,11 @@ tampered copy is never submitted. Observed tampered payload hash:
 
 ## 7. Evidence contract
 
-The stable field names and semantics are:
+The seven original required fields keep their exact names and semantics. They
+are a compatibility subset of the complete shared public schema
+`monitus.evidence-record.v1` specified in
+`docs/HEDERA_EVIDENCE_CONTRACT_V1.md` and emitted by
+`PublicEvidenceRecord.to_dict()`.
 
 | Field | Type | Nullable | Semantics |
 |---|---|---|---|
@@ -322,9 +342,15 @@ The stable field names and semantics are:
 | `verification_status` | `string` | no | `pending`, `submitted`, `verified`, `failed`, `mismatch`, `simulated`. |
 | `source` | `string` | no | `hedera_testnet` or `offline_simulation`. |
 
-Additional internal fields: `incident_id`, `evidence_version`,
-`upstream_evidence_hash`, `envelope`, `envelope_sha256`,
-`submitted_bytes_sha256`, `canonical_payload`, `last_error`.
+Additional public fields are `schema_version`, `incident_id`,
+`assessment_date`, `scenario`, `upstream_evidence_hash`, `evidence_version`,
+`network`, `explorer_url`, `mirror_node_url`, `verified_at` and `last_error`.
+There is no duplicate `state` field: `verification_status` is the only status.
+`source` accepts only `hedera_testnet` or `offline_simulation`.
+
+Additional internal persistence fields: `envelope`, `envelope_sha256`,
+`retrieved_bytes_sha256` and `canonical_payload`. These remain local and are not
+required consumer fields.
 
 `submitted_bytes_sha256` is `null` for offline simulations and unset before a
 real write attempt. It is set when a transaction ID is captured, before
@@ -483,31 +509,36 @@ only, never its own `payload_hash` or envelope hash.
 
 Real MONITUS assessments expose `date`, `status` and `supporting_hospitals`,
 but do not expose a stable incident ID, scenario, upstream digest or `sim_id`
-anchoring. `hedera_hcs.normalize.incident_from_assessment` therefore requires
-the caller to supply `incident_id` and `scenario`, copies an upstream digest only
-if present in the assessment or explicitly supplied, rejects
-`confirmed_outbreak=True`, and returns `anchored_fields` plus
-`unanchored_fields`. Example:
+anchoring. `hedera_hcs.normalize.incident_from_assessment` therefore requires an
+explicit `scenario`, copies an upstream digest only if present in the assessment
+or explicitly supplied, rejects `confirmed_outbreak=True`, and returns
+`anchored_fields` plus `unanchored_fields`. Since Sprint 03, `incident_id` is
+optional: when absent it is derived deterministically from anchored data via
+`derive_incident_id`; it is never a random UUID or a date-only identity.
+Example:
 
 ```python
-from hedera_hcs import HCSEvidenceService
+from hedera_hcs import HCSEvidenceService, build_evidence_query
 
 assessment = {
-    "date": "2026-11-29",
+    "date": "2024-03-18",
     "status": "REGIONAL_SIGNAL_REQUIRES_REVIEW",
-    "supporting_hospitals": ["SYN-HOSP-B", "SYN-HOSP-A"],
+    "supporting_hospitals": ["HOSP_SOU", "HOSP_TUN"],
     "explanation": "synthetic regional signal",
 }
 normalized = HCSEvidenceService.normalize_assessment(
     assessment,
-    incident_id="SYN-INC-FROM-ASSESSMENT",
     scenario="regional_outbreak",
 )
+query = build_evidence_query(assessment, scenario="regional_outbreak")
 print(normalized.to_dict())
+print(query.to_dict())
 ```
 
 `explanation` and similar fields are reported as unanchored; they are not
-silently discarded and are not covered by the HCS hash.
+silently discarded and are not covered by the HCS hash. The exact four-field
+query is the only supported read identity: no date-only, hash-only,
+incident-only or latest-by-incident fallback exists.
 
 ## 9. Persistence, recovery and lifecycle
 
@@ -520,9 +551,11 @@ canonical payload/envelope order is part of the byte-level evidence contract.
 
 Record identity is `(incident_id, payload_hash, evidence_version)`. The version
 increments for every new evidence material, so a changed incident produces a
-new evidence version while the old one remains retrievable. Genuine Hedera
-records outrank offline simulations when retrieving the "latest" evidence,
-regardless of version; all versions remain independently retrievable.
+new evidence version while the old one remains retrievable. For an exact query,
+genuine Hedera records outrank offline simulations; within one source the
+highest version wins, and status is only a tie-break within one version. A
+later authoritative `mismatch` therefore remains visible instead of being
+hidden by an older verified record.
 
 Lifecycle:
 
@@ -536,10 +569,13 @@ offline_simulation -> simulated (never enters the real lifecycle)
 
 Duplicate protection: if an identical `incident_id` + `payload_hash` already has
 a real Hedera transaction ID in the store, `submit_testnet` raises
-`DuplicateSubmissionError` and instructs the caller to verify instead. If a
+`DuplicateSubmissionError` and instructs the caller to verify instead. Sprint
+03 also blocks an identical `(network, topic_id, incident_id, payload_hash)`
+publication and serializes the check-then-write window on one host. If a
 transaction ID was captured before execution and the outcome is unknown, the
-record remains `submitted` with an explicit "do not resubmit" note. A failed
-real transaction is never converted to offline simulation.
+record remains `submitted` with an explicit "do not resubmit" note; recovery
+uses the original transaction ID only. A failed real transaction is never
+converted to offline simulation.
 
 Recovery after restart uses the same store path:
 
@@ -603,18 +639,28 @@ $env:PYTHONPATH = (Get-Location).Path
 & "C:\Users\doudaa\Documents\MONITUS\.venv\Scripts\python.exe" -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-Observed Sprint 02 results:
+Observed results (skips are never counted as passes):
 
-- Hedera suite in the branch-local `.venv`: `Ran 65 tests`, `OK (skipped=1)`
-  — 64 passed, 0 failed, 0 errors, 1 intentional real-testnet skip.
-- Complete repository suite in the existing project `.venv`: `Ran 203 tests`,
-  `OK (skipped=1)` — 202 passed, 0 failed, 0 errors, 1 skipped.
+- Sprint 02 Hedera suite in the branch-local `.venv`: `65 discovered`,
+  `OK (skipped=1)` — 64 passed, 0 failed, 0 errors, 1 intentional real-testnet
+  skip.
+- Sprint 02 complete repository suite in the existing project `.venv`:
+  `203 discovered`, `OK (skipped=1)` — 202 passed, 0 failed, 0 errors,
+  1 skipped.
+- Sprint 03 module alone: `Ran 41 tests`, `OK` — 41 passed, 0 failed,
+  0 errors, 0 skipped.
+- Sprint 03 combined Hedera suite in the branch-local `.venv`:
+  `106 discovered`, `OK (skipped=1)` — 105 passed, 0 failed, 0 errors,
+  1 intentional real-testnet skip.
+- Sprint 03 complete repository suite in the existing project `.venv`:
+  `244 discovered`, `OK (skipped=1)` — 243 passed, 0 failed, 0 errors,
+  1 skipped.
 
 Environment note: the branch-local `.venv` intentionally contains only the
-pinned Hedera SDK, so running the full suite there found 203 tests with 1 failure
-(`ModuleNotFoundError: No module named 'pandas'`). No unrelated dependency was
-installed to change that. The project `.venv` already has the dashboard
-dependencies and produced the green full-suite result above.
+pinned Hedera SDK. The earlier Sprint 02 full-suite run there found 203 tests
+with 1 failure (`ModuleNotFoundError: No module named 'pandas'`). No unrelated
+dependency was installed to change that. The project `.venv` already has the
+dashboard dependencies and produced the green results above.
 
 Only with explicit authorization and credentials:
 
@@ -628,36 +674,42 @@ separate CLI commands with explicit flags.
 
 ## 12. Consumer handoff
 
-The dashboard should not import `hiero_sdk_python` or call the network. It only
-needs the facade and an incident ID:
+The dashboard should not import `hiero_sdk_python`, recompute hashes or call the
+network. It needs the facade plus an exact four-field query:
 
 ```python
-from hedera_hcs import HCSEvidenceService
+from hedera_hcs import HCSEvidenceService, build_evidence_query
 
 service = HCSEvidenceService()
-evidence = service.get_evidence_dict(incident_id)
-if evidence is None:
-    status = "no evidence"
+query = build_evidence_query(selected_assessment, scenario=selected_scenario)
+record = service.get_matching_evidence(query)
+if record is None:
+    status = "missing"          # dashboard-only presentation state
 else:
+    evidence = record.to_dict()  # monitus.evidence-record.v1
     status = evidence["verification_status"]
     timestamp = evidence["consensus_timestamp"]
 ```
 
 Required input structure for creating evidence is the canonical incident object
 in `data/synthetic/hedera_incident.json`. For a real assessment, first call
-`normalize_assessment` and disclose `unanchored_fields`; no patient data may be
-added.
+`normalize_assessment` with an explicit scenario, disclose `anchored_fields`
+and `unanchored_fields`, and never add patient data.
 
-Returned structure is the `EvidenceRecord.to_dict()` object documented in
-section 7. The exact seven required fields are always present. After an
-application restart, `get_evidence_dict(incident_id)` reads the configured
-store; if the consumer runs from another directory, construct the service with
-an explicit `EvidenceStore("/absolute/path/evidence.json")`.
+The returned public object is the exact `monitus.evidence-record.v1` mapping in
+`docs/HEDERA_EVIDENCE_CONTRACT_V1.md`, including the original seven required
+fields. `get_evidence_dict(incident_id)` still returns the internal persistence
+object for diagnostics/recovery, but dashboard consumers should use
+`get_matching_evidence(query)`. The read path works from a fresh clone with no
+`.env` and no ignored evidence store because the unchanged public artifact is
+validated directly.
 
 Do not modify `demo/dashboard.py` to implement Hedera logic. Display the
 provided fields and treat `simulated`, `submitted`, `pending`, `failed` and
-`mismatch` as distinct from `verified`. This handoff is a proposal: no dashboard
-change, published-provider interface change or PR was created in this sprint.
+`mismatch` as distinct from `verified`. `missing` and `unavailable` are local
+UI states only and are never persisted as `verification_status`. This handoff
+is a proposal: no dashboard change, published-provider interface change or PR
+was created in this sprint.
 
 ## 13. Verified public proof
 
@@ -683,6 +735,38 @@ https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11662667/messages/1
 https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11662667/messages?timestamp=1795960689.289430104
 ```
 
+Sprint 03 did not change this artifact. `hedera_hcs.portable.load_public_proof()`
+resolves it relative to the package, rejects secret-like fields, recomputes all
+payload/envelope/byte digests and returns a canonical `EvidenceRecord`. It works
+in a fresh clone with no `.env` and no ignored `data/hedera/` store;
+`HCSEvidenceService.get_matching_evidence()` consults it only after an exact
+four-field match.
+
+Portable proof retrieval from a clean checkout, with no `.env` and no ignored
+store:
+
+```bash
+PYTHONPATH="$PWD" python3 - <<'PY'
+from hedera_hcs import HCSEvidenceService
+from hedera_hcs.portable import load_public_proof
+
+proof = load_public_proof()
+record = HCSEvidenceService().get_matching_evidence(proof.query)
+assert record is not None and record.verification_status == "verified"
+print(record.to_dict())
+PY
+```
+
+Two verification claims are distinct. The artifact's `verified` value is a
+**captured** verification from Sprint 02 and has no invented `verified_at`
+timestamp. `reverify_public_proof()` performs an explicit **live** read-only
+Mirror Node check and may return `verified`, temporary `submitted`, authoritative
+`failed` or `mismatch`; it never writes local state or creates a transaction.
+
+The proof is a standalone historical synthetic fixture (Outcome B). It is not
+attached to a real Command Center assessment, and no real dashboard assessment
+was published to HCS in this sprint.
+
 ## 14. Known limitations
 
 - The local JSON store is suitable for one application host, not a distributed
@@ -701,3 +785,8 @@ https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11662667/messages?timest
   prove medical accuracy, clinical authority or confirmation of an outbreak.
 - No smart contracts were deployed and no mainnet or previewnet operation is
   supported.
+- Sprint 03 added no topic, HCS message, contract, wallet, PR, force-push or
+  dashboard change. The shared contract remains PROPOSED until joint approval.
+- The genuine proof is a standalone synthetic fixture and must not be attached
+  to a different assessment. Publishing a real dashboard assessment would need
+  explicit technical-lead authorization.
