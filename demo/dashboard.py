@@ -11,7 +11,8 @@ Launch:
     .venv\\Scripts\\python.exe -m streamlit run demo\\dashboard.py
 
 The visual system is configured in ``.streamlit/config.toml`` so Streamlit
-native widgets use the same dark tokens as the custom HTML cards and charts.
+native widgets use the same light plum/violet tokens as the custom HTML cards
+and charts.
 """
 
 from __future__ import annotations
@@ -88,22 +89,29 @@ PERSISTENCE_WINDOW = 3
 
 # Central design tokens. Streamlit's own theme (config.toml) uses the same
 # values so native widgets, tables and custom cards cannot disagree.
+# Legacy key names are retained for compatibility; their values now carry the
+# approved light plum/violet palette.
 BRAND = {
-    "navy": "#07253F",
-    "blue": "#005C98",
-    "cyan": "#00C5D4",
-    "app_bg": "#0B1422",
-    "surface": "#142336",
-    "text": "#F1F5F9",
-    "muted": "#94A3B8",
-    "success": "#22C55E",
-    "review": "#F59E0B",
-    "elevated": "#EF4444",
-    "line": "rgba(148, 163, 184, 0.24)",
-    "cyan_text": "#67E8F9",
-    "amber_text": "#FCD34D",
-    "red_text": "#FCA5A5",
-    "green_text": "#86EFAC",
+    "plum": "#21002E",
+    "purple": "#5A006A",
+    "violet": "#8A00FF",
+    "magenta": "#C000B8",
+    "app_bg": "#F7F4F8",
+    "surface": "#FFFFFF",
+    "text": "#1F1726",
+    "muted": "#6B6173",
+    "success": "#0F766E",
+    "review": "#8A00FF",
+    "elevated": "#C000B8",
+    "line": "#E8DFF0",
+    "cyan_text": "#5A006A",
+    "amber_text": "#9D0A94",
+    "red_text": "#9D0A94",
+    "green_text": "#0F766E",
+    # Backward-compatible aliases used by imports and the native-theme test.
+    "navy": "#21002E",
+    "blue": "#5A006A",
+    "cyan": "#8A00FF",
 }
 
 STATUS_META = {
@@ -214,66 +222,74 @@ NETWORK_POSITIONS = {
 
 SHARED_CSS = """
 [data-testid="stAppViewContainer"] { background: var(--mu-bg); color: var(--mu-text); }
-[data-testid="stHeader"] { background: rgba(11, 20, 34, 0); }
+[data-testid="stHeader"] { background: rgba(247, 244, 248, 0); }
 [data-testid="stDeployButton"] { display: none !important; }
-section[data-testid="stSidebar"] { background: var(--mu-navy); border-right: 1px solid var(--mu-line); }
-[data-testid="stMainBlockContainer"] { padding: 0.6rem 1.6rem 2rem 1.6rem; max-width: none; }
+section[data-testid="stSidebar"] { background: var(--mu-surface); border-right: 1px solid var(--mu-line); }
+section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] { color: var(--mu-text); }
+[data-testid="stMainBlockContainer"] { padding: 0.8rem 2rem 2.4rem 2rem; max-width: none; }
 [data-testid="stWidgetLabel"] label,
 [data-testid="stWidgetLabel"] p,
 div[data-testid="stSelectbox"] label,
 div[data-testid="stRadio"] label,
 div[data-testid="stCheckbox"] label { color: var(--mu-text) !important; font-size: 12px !important; font-weight: 650 !important; }
-div[data-testid="stSelectbox"] > div[data-baseweb="select"] { background: var(--mu-surface); border: 1px solid var(--mu-line); border-radius: 8px; }
+div[data-testid="stSelectbox"] > div[data-baseweb="select"] { background: var(--mu-surface); border: 1px solid var(--mu-line); border-radius: 10px; box-shadow: 0 1px 2px rgba(33, 0, 46, 0.04); }
 div[data-testid="stSelectbox"] input { color: var(--mu-text) !important; }
 div[data-testid="stCheckbox"] { padding: 2px 0; }
-div[data-testid="stDataFrame"] { border: 1px solid var(--mu-line); border-radius: 10px; overflow: hidden; }
-div[data-testid="stMetric"] { background: var(--mu-surface); border: 1px solid var(--mu-line); border-radius: 10px; padding: 9px 12px; }
+div[data-testid="stDataFrame"] { border: 1px solid var(--mu-line); border-radius: 12px; overflow: hidden; background: var(--mu-surface); }
+div[data-testid="stMetric"] { background: var(--mu-surface); border: 1px solid var(--mu-line); border-radius: 12px; padding: 10px 14px; box-shadow: 0 6px 18px rgba(33, 0, 46, 0.04); }
 div[data-testid="stMetricLabel"] { color: var(--mu-muted) !important; font-size: 11px !important; }
 div[data-testid="stMetricValue"] { color: var(--mu-text) !important; }
-.mu-topbar { display:flex; align-items:center; justify-content:space-between; gap:16px; background:var(--mu-navy); border-bottom:2px solid var(--mu-cyan); border-radius:0 0 10px 10px; padding:11px 18px; margin-bottom:14px; min-height:56px; }
+.mu-topbar { position:relative; display:flex; align-items:center; justify-content:space-between; gap:16px; background:var(--mu-surface); border:1px solid var(--mu-line); border-radius:16px; padding:12px 18px; margin-bottom:16px; min-height:60px; overflow:hidden; box-shadow:0 10px 30px rgba(33, 0, 46, 0.05); }
+.mu-topbar::before { content:""; position:absolute; left:0; right:0; top:0; height:3px; background:linear-gradient(135deg, var(--mu-plum) 0%, var(--mu-violet) 55%, var(--mu-magenta) 100%); }
 .mu-topbar-brand { display:flex; align-items:center; gap:9px; min-width:0; }
-.mu-topbar-mark { display:inline-flex; align-items:center; justify-content:center; width:28px; height:28px; border-radius:7px; background:var(--mu-blue); color:#FFFFFF; font-size:15px; font-weight:800; flex:0 0 auto; }
-.mu-topbar-mark img { width:28px; height:28px; object-fit:contain; display:block; }
-.mu-topbar-name { font-size:15px; font-weight:800; letter-spacing:2.4px; color:var(--mu-text); }
-.mu-topbar-title { font-size:12px; color:var(--mu-cyan-text); letter-spacing:0.8px; white-space:nowrap; }
+.mu-topbar-mark { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; background:transparent; border:0; color:var(--mu-plum); font-size:16px; font-weight:800; flex:0 0 auto; }
+.mu-topbar-mark img { width:30px; height:30px; object-fit:contain; display:block; }
+.mu-topbar-name { font-size:16px; font-weight:750; letter-spacing:2.2px; color:var(--mu-plum); }
+.mu-topbar-title { font-size:11.5px; color:var(--mu-purple); letter-spacing:0.8px; white-space:nowrap; }
 .mu-topbar-meta { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
-.mu-section { font-size:11px; letter-spacing:1.5px; text-transform:uppercase; color:var(--mu-cyan-text); font-weight:750; margin:4px 0 9px 0; }
-.mu-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px; margin:8px 0 14px 0; }
-.mu-workflow { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:12px; margin:8px 0 14px 0; }
-.mu-card { background:var(--mu-surface); border:1px solid var(--mu-line); border-left:3px solid var(--mu-cyan); border-radius:11px; padding:12px 14px; min-width:0; }
-.mu-card.critical { border-left-color:var(--mu-elevated); }
-.mu-card.warning { border-left-color:var(--mu-review); }
-.mu-card.info { border-left-color:var(--mu-blue); }
+.mu-section { display:flex; align-items:center; gap:8px; font-size:11px; letter-spacing:1.4px; text-transform:uppercase; color:var(--mu-plum); font-weight:750; margin:10px 0 10px 0; }
+.mu-section::before { content:""; width:14px; height:2px; border-radius:2px; background:linear-gradient(90deg, var(--mu-violet), var(--mu-magenta)); }
+.mu-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:12px; margin:8px 0 16px 0; }
+.mu-workflow { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:14px; margin:8px 0 16px 0; }
+.mu-card { position:relative; background:var(--mu-surface); border:1px solid var(--mu-line); border-left:3px solid var(--mu-violet); border-radius:14px; padding:14px 16px; min-width:0; box-shadow:0 6px 20px rgba(33, 0, 46, 0.045); overflow:hidden; }
+.mu-workflow .mu-card::before { content:""; position:absolute; left:0; right:0; top:0; height:2px; background:linear-gradient(90deg, var(--mu-violet), var(--mu-magenta)); }
+.mu-card.critical { border-left-color:var(--mu-magenta); }
+.mu-card.warning { border-left-color:var(--mu-violet); }
+.mu-card.info { border-left-color:var(--mu-purple); }
 .mu-card.ok { border-left-color:var(--mu-success); }
-.mu-label { font-size:10.5px; text-transform:uppercase; letter-spacing:1.1px; color:var(--mu-muted); font-weight:700; }
-.mu-value { font-size:24px; font-weight:700; color:var(--mu-text); line-height:1.2; margin:5px 0 2px 0; }
+.mu-label { font-size:10.5px; text-transform:uppercase; letter-spacing:1px; color:var(--mu-muted); font-weight:700; }
+.mu-value { font-size:24px; font-weight:700; color:var(--mu-plum); line-height:1.2; margin:5px 0 2px 0; letter-spacing:-0.02em; }
 .mu-detail { font-size:11.5px; color:var(--mu-muted); line-height:1.45; }
-.mu-body { font-size:12.5px; color:var(--mu-text); line-height:1.5; }
-.mu-note { background:rgba(0, 92, 152, 0.16); border:1px solid rgba(0, 197, 212, 0.28); border-radius:9px; padding:10px 13px; font-size:12px; color:var(--mu-text); overflow-wrap:anywhere; }
-.mu-note.alert { background:rgba(239, 68, 68, 0.12); border-color:rgba(239, 68, 68, 0.35); }
-.mu-note.amber { background:rgba(245, 158, 11, 0.12); border-color:rgba(245, 158, 11, 0.35); }
-.mu-badge { display:inline-block; padding:4px 9px; border-radius:999px; font-size:9.5px; font-weight:750; letter-spacing:0.9px; text-transform:uppercase; background:rgba(0,197,212,0.12); color:var(--mu-cyan-text); border:1px solid rgba(0,197,212,0.32); white-space:nowrap; }
-.mu-badge.warning { background:rgba(245,158,11,0.14); color:var(--mu-amber-text); border-color:rgba(245,158,11,0.35); }
-.mu-badge.critical { background:rgba(239,68,68,0.14); color:var(--mu-red-text); border-color:rgba(239,68,68,0.35); }
-.mu-badge.ok { background:rgba(34,197,94,0.14); color:var(--mu-green-text); border-color:rgba(34,197,94,0.32); }
+.mu-body { font-size:12.5px; color:var(--mu-text); line-height:1.55; }
+.mu-note { background:rgba(138, 0, 255, 0.06); border:1px solid rgba(138, 0, 255, 0.16); border-radius:12px; padding:11px 14px; font-size:12px; color:var(--mu-text); overflow-wrap:anywhere; }
+.mu-note.alert { background:rgba(192, 0, 184, 0.06); border-color:rgba(192, 0, 184, 0.20); }
+.mu-note.amber { background:rgba(138, 0, 255, 0.06); border-color:rgba(138, 0, 255, 0.20); }
+.mu-badge { display:inline-block; padding:4px 9px; border-radius:999px; font-size:9.5px; font-weight:750; letter-spacing:0.9px; text-transform:uppercase; background:rgba(90, 0, 106, 0.06); color:var(--mu-purple); border:1px solid rgba(90, 0, 106, 0.14); white-space:nowrap; }
+.mu-badge.warning { background:rgba(138, 0, 255, 0.07); color:var(--mu-violet-text); border-color:rgba(138, 0, 255, 0.18); }
+.mu-badge.critical { background:rgba(192, 0, 184, 0.07); color:var(--mu-magenta-text); border-color:rgba(192, 0, 184, 0.20); }
+.mu-badge.ok { background:rgba(15, 118, 110, 0.07); color:var(--mu-green-text); border-color:rgba(15, 118, 110, 0.18); }
 .mu-pill { display:inline-block; border-radius:999px; padding:3px 9px; font-size:10px; font-weight:750; letter-spacing:0.5px; text-transform:uppercase; }
-.mu-pill.critical { background:rgba(239,68,68,0.16); color:var(--mu-red-text); }
-.mu-pill.warning { background:rgba(245,158,11,0.16); color:var(--mu-amber-text); }
-.mu-pill.info { background:rgba(0,92,152,0.28); color:var(--mu-cyan-text); }
-.mu-pill.ok { background:rgba(34,197,94,0.16); color:var(--mu-green-text); }
+.mu-pill.critical { background:rgba(192, 0, 184, 0.09); color:var(--mu-magenta-text); }
+.mu-pill.warning { background:rgba(138, 0, 255, 0.09); color:var(--mu-purple); }
+.mu-pill.info { background:rgba(90, 0, 106, 0.08); color:var(--mu-purple); }
+.mu-pill.ok { background:rgba(15, 118, 110, 0.09); color:var(--mu-green-text); }
 .mu-table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:12px; }
 .mu-table th { text-align:left; color:var(--mu-muted); border-bottom:1px solid var(--mu-line); padding:7px 8px; font-size:10.5px; letter-spacing:0.8px; text-transform:uppercase; }
-.mu-table td { border-bottom:1px solid rgba(148,163,184,0.14); padding:8px; color:var(--mu-text); overflow-wrap:anywhere; }
+.mu-table td { border-bottom:1px solid var(--mu-line); padding:8px; color:var(--mu-text); overflow-wrap:anywhere; }
 .mu-fields { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:8px; }
-.mu-field { background:rgba(7,37,63,0.55); border:1px solid var(--mu-line); border-radius:8px; padding:9px 11px; overflow-wrap:anywhere; }
+.mu-field { background:rgba(247, 244, 248, 0.65); border:1px solid var(--mu-line); border-radius:10px; padding:9px 11px; overflow-wrap:anywhere; }
 .mu-field .mu-value { font-size:12px; margin:4px 0 0 0; }
-.mu-brand-name { font-size:19px; font-weight:800; letter-spacing:2.4px; color:#FFFFFF; }
-.mu-brand-sub { font-size:9.5px; letter-spacing:1.6px; text-transform:uppercase; color:var(--mu-cyan-text); }
-.mu-brand-mark { width:32px; height:32px; border-radius:8px; background:var(--mu-blue); color:#FFFFFF; font-size:17px; font-weight:800; display:flex; align-items:center; justify-content:center; }
+.mu-evidence { padding:1px; border-radius:16px; background:linear-gradient(135deg, var(--mu-plum) 0%, var(--mu-violet) 55%, var(--mu-magenta) 100%); box-shadow:0 10px 30px rgba(90, 0, 106, 0.09); }
+.mu-evidence > .mu-card { border:0; border-radius:15px; box-shadow:none; }
+.mu-sidebar-brand { display:flex; align-items:center; min-height:58px; padding:2px 2px 10px; }
+.mu-full-logo { width:126px; height:auto; max-width:100%; display:block; object-fit:contain; }
+.mu-brand-name { font-size:19px; font-weight:800; letter-spacing:2.4px; color:var(--mu-plum); }
+.mu-brand-sub { font-size:9.5px; letter-spacing:1.6px; text-transform:uppercase; color:var(--mu-purple); }
+.mu-brand-mark { width:32px; height:32px; background:transparent; color:var(--mu-plum); font-size:17px; font-weight:800; display:flex; align-items:center; justify-content:center; }
 .mu-brand-mark img { width:32px; height:32px; object-fit:contain; display:block; }
-.mu-side-note { padding:9px; border:1px solid rgba(0,197,212,0.3); border-radius:8px; font-size:10.5px; color:var(--mu-text); line-height:1.55; }
+.mu-side-note { padding:9px; background:var(--mu-bg); border:1px solid var(--mu-line); border-radius:10px; font-size:10.5px; color:var(--mu-muted); line-height:1.55; }
 @media (max-width: 1020px) { .mu-workflow { grid-template-columns:1fr; } .mu-topbar { flex-direction:column; align-items:flex-start; } .mu-topbar-meta { justify-content:flex-start; } }
-@media (max-width: 760px) { [data-testid="stMainBlockContainer"] { padding:0.5rem 0.8rem 2rem; } .mu-grid { grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); } }
+@media (max-width: 760px) { [data-testid="stMainBlockContainer"] { padding:0.5rem 0.8rem 2rem; } .mu-grid { grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); } .mu-full-logo { width:108px; } }
 """
 
 
@@ -492,11 +508,11 @@ def hospital_network_status(
 
 
 def chart_layout(height: int = 340) -> Dict:
-    """Common Plotly layout: dark tokens, legible axes, no title/legend clash."""
+    """Common Plotly layout: light tokens, legible axes, no title/legend clash."""
     return {
         "height": height,
         "margin": {"l": 8, "r": 12, "t": 34, "b": 54},
-        "paper_bgcolor": BRAND["app_bg"],
+        "paper_bgcolor": BRAND["surface"],
         "plot_bgcolor": BRAND["surface"],
         "font": {
             "color": BRAND["text"],
@@ -504,7 +520,8 @@ def chart_layout(height: int = 340) -> Dict:
             "family": "Arial, sans-serif",
         },
         "hoverlabel": {
-            "bgcolor": BRAND["navy"],
+            "bgcolor": BRAND["surface"],
+            "bordercolor": BRAND["line"],
             "font": {"color": BRAND["text"], "size": 12},
         },
         "legend": {
@@ -548,7 +565,7 @@ def timeseries_figure(
             y=frame["observed_cases"],
             mode="lines",
             name="Observed cases",
-            line={"color": BRAND["cyan"], "width": 2},
+            line={"color": BRAND["violet"], "width": 2},
             hovertemplate="%{x|%d %b %Y}<br>Cases: %{y}<extra></extra>",
         )
     )
@@ -600,7 +617,7 @@ def timeseries_figure(
     )
     fig.update_xaxes(
         showgrid=False,
-        linecolor=BRAND["muted"],
+        linecolor=BRAND["line"],
         tickfont={"color": BRAND["text"], "size": 11},
         tickformat="%d %b",
         nticks=8,
@@ -638,7 +655,7 @@ def signal_progression_figure(reports: List[Dict]) -> go.Figure:
         )
         return fig
     colors = [
-        BRAND["review"] if count >= MIN_SUPPORTING_HOSPITALS else BRAND["blue"]
+        BRAND["magenta"] if count >= MIN_SUPPORTING_HOSPITALS else BRAND["purple"]
         for count in frame["Supporting sites"]
     ]
     fig.add_trace(
@@ -715,7 +732,7 @@ def network_figure(
                 x=[x0, x1, None],
                 y=[y0, y1, None],
                 mode="lines",
-                line={"color": BRAND["cyan"], "width": 2},
+                line={"color": BRAND["violet"], "width": 2},
                 hoverinfo="skip",
                 showlegend=False,
             )
@@ -726,7 +743,7 @@ def network_figure(
                 y=[(y0 + y1) / 2],
                 mode="text",
                 text=[f"{len(shared)} shared day{'s' if len(shared) != 1 else ''}"],
-                textfont={"color": BRAND["cyan_text"], "size": 10},
+                textfont={"color": BRAND["purple"], "size": 10},
                 customdata=[", ".join(shared)],
                 hovertemplate="%{customdata}<extra></extra>",
                 showlegend=False,
@@ -902,21 +919,21 @@ def inject_styles() -> None:
     variables = "".join(
         f"--mu-{name}:{value};"
         for name, value in {
-            "navy": BRAND["navy"],
-            "blue": BRAND["blue"],
+            "plum": BRAND["plum"],
+            "purple": BRAND["purple"],
+            "violet": BRAND["violet"],
+            "magenta": BRAND["magenta"],
             "bg": BRAND["app_bg"],
             "surface": BRAND["surface"],
             "text": BRAND["text"],
             "muted": BRAND["muted"],
-            "cyan": BRAND["cyan"],
-            "cyan-text": BRAND["cyan_text"],
-            "amber-text": BRAND["amber_text"],
-            "red-text": BRAND["red_text"],
+            "line": BRAND["line"],
+            "violet-text": BRAND["cyan_text"],
+            "magenta-text": BRAND["red_text"],
             "green-text": BRAND["green_text"],
             "success": BRAND["success"],
             "review": BRAND["review"],
             "elevated": BRAND["elevated"],
-            "line": BRAND["line"],
         }.items()
     )
     st.markdown(
@@ -962,16 +979,26 @@ def render_sidebar() -> Tuple[str, str]:
         st.session_state["mu_section"] = section_default
     if "mu_scenario" not in st.session_state:
         st.session_state["mu_scenario"] = scenario_default
-    mark = local_image_data_uri(LOGO_SYMBOL)
-    if mark:
-        mark_html = f'<img src="{mark}" alt="MONITUS symbol">'
+    full_mark = local_image_data_uri(LOGO_TRANSPARENT)
+    symbol_mark = local_image_data_uri(LOGO_SYMBOL)
+    if full_mark:
+        brand_html = (
+            f'<img class="mu-full-logo" src="{full_mark}" alt="MONITUS logo">'
+        )
     else:
-        mark_html = "M"
+        mark_html = (
+            f'<img src="{symbol_mark}" alt="MONITUS symbol">'
+            if symbol_mark
+            else "M"
+        )
+        brand_html = (
+            '<div style="display:flex;align-items:center;gap:9px;">'
+            f'<div class="mu-brand-mark">{mark_html}</div>'
+            '<div><div class="mu-brand-name">MONITUS</div>'
+            '<div class="mu-brand-sub">Command Center</div></div></div>'
+        )
     st.sidebar.markdown(
-        '<div style="display:flex;align-items:center;gap:9px;padding:4px 2px 10px;">'
-        f'<div class="mu-brand-mark">{mark_html}</div>'
-        '<div><div class="mu-brand-name">MONITUS</div>'
-        '<div class="mu-brand-sub">Command Center</div></div></div>',
+        f'<div class="mu-sidebar-brand">{brand_html}</div>',
         unsafe_allow_html=True,
     )
     st.sidebar.markdown("---")
@@ -1310,10 +1337,11 @@ def render_evidence_audit(data: Dict) -> None:
     meta = EVIDENCE_STATE_META[state]
 
     st.markdown(
+        '<div class="mu-evidence">'
         f'<div class="mu-card {meta["tone"]}">'
         f'<div class="mu-label">Hedera HCS evidence · schema {EVIDENCE_SCHEMA_VERSION}</div>'
         f'<div class="mu-value" style="font-size:20px;">{meta["label"]}</div>'
-        f'<div class="mu-body">{html.escape(meta["detail"])}</div></div>',
+        f'<div class="mu-body">{html.escape(meta["detail"])}</div></div></div>',
         unsafe_allow_html=True,
     )
     st.markdown(

@@ -3,10 +3,10 @@
 # widgets, tables and tooltips cannot disagree with the custom HTML cards.
 
 [theme]
-primaryColor = "#00C5D4"
-backgroundColor = "#0B1422"
-secondaryBackgroundColor = "#142336"
-textColor = "#F1F5F9"
+primaryColor = "#8A00FF"
+backgroundColor = "#F7F4F8"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#1F1726"
 font = "sans serif"
 
 [browser]

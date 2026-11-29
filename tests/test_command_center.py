@@ -284,6 +284,23 @@ class TestPremiumVisualSystem(unittest.TestCase):
         self.assertEqual(theme["secondaryBackgroundColor"], BRAND["surface"])
         self.assertEqual(theme["textColor"], BRAND["text"])
 
+    def test_light_plum_palette_is_applied(self):
+        self.assertEqual(BRAND["app_bg"], "#F7F4F8")
+        self.assertEqual(BRAND["surface"], "#FFFFFF")
+        self.assertEqual(BRAND["text"], "#1F1726")
+        self.assertEqual(BRAND["muted"], "#6B6173")
+        self.assertEqual(BRAND["line"], "#E8DFF0")
+        self.assertEqual(BRAND["plum"], "#21002E")
+        self.assertEqual(BRAND["purple"], "#5A006A")
+        self.assertEqual(BRAND["violet"], "#8A00FF")
+        self.assertEqual(BRAND["magenta"], "#C000B8")
+
+    def test_branding_has_no_colored_tile(self):
+        self.assertIn("background:transparent;", SHARED_CSS)
+        self.assertNotIn("background:var(--mu-blue)", SHARED_CSS)
+        self.assertIn("linear-gradient(135deg, var(--mu-plum)", SHARED_CSS)
+        self.assertIn(".mu-evidence {", SHARED_CSS)
+
     def test_css_hides_deploy_control_and_styles_native_labels(self):
         self.assertIn('[data-testid="stDeployButton"]', SHARED_CSS)
         self.assertIn('[data-testid="stWidgetLabel"]', SHARED_CSS)
