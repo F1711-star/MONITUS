@@ -284,22 +284,35 @@ class TestPremiumVisualSystem(unittest.TestCase):
         self.assertEqual(theme["secondaryBackgroundColor"], BRAND["surface"])
         self.assertEqual(theme["textColor"], BRAND["text"])
 
-    def test_light_plum_palette_is_applied(self):
-        self.assertEqual(BRAND["app_bg"], "#F7F4F8")
-        self.assertEqual(BRAND["surface"], "#FFFFFF")
-        self.assertEqual(BRAND["text"], "#1F1726")
-        self.assertEqual(BRAND["muted"], "#6B6173")
-        self.assertEqual(BRAND["line"], "#E8DFF0")
-        self.assertEqual(BRAND["plum"], "#21002E")
-        self.assertEqual(BRAND["purple"], "#5A006A")
+    def test_dark_neon_palette_is_applied(self):
+        self.assertEqual(BRAND["app_bg"], "#080511")
+        self.assertEqual(BRAND["surface"], "#140A24")
+        self.assertEqual(BRAND["panel"], "#2A0D45")
+        self.assertEqual(BRAND["plot_bg"], "#0E061A")
+        self.assertEqual(BRAND["text"], "#F5EEFF")
+        self.assertEqual(BRAND["muted"], "#C9B8D9")
+        self.assertEqual(BRAND["muted_text"], "#9B8AAA")
+        self.assertEqual(BRAND["line"], "rgba(255, 255, 255, 0.10)")
+        self.assertEqual(BRAND["plum"], "#140A24")
+        self.assertEqual(BRAND["purple"], "#A100FF")
         self.assertEqual(BRAND["violet"], "#8A00FF")
-        self.assertEqual(BRAND["magenta"], "#C000B8")
+        self.assertEqual(BRAND["magenta"], "#D100B8")
+        self.assertEqual(BRAND["pink"], "#FF3ACD")
+        self.assertEqual(BRAND["blue"], "#2D7DFF")
 
     def test_branding_has_no_colored_tile(self):
         self.assertIn("background:transparent;", SHARED_CSS)
         self.assertNotIn("background:var(--mu-blue)", SHARED_CSS)
-        self.assertIn("linear-gradient(135deg, var(--mu-plum)", SHARED_CSS)
+        self.assertIn(".mu-full-logo {", SHARED_CSS)
+        self.assertIn(".mu-topbar-mark {", SHARED_CSS)
         self.assertIn(".mu-evidence {", SHARED_CSS)
+
+    def test_atmospheric_dark_background_is_applied(self):
+        self.assertIn("radial-gradient(ellipse", SHARED_CSS)
+        self.assertIn("linear-gradient(180deg, #080511", SHARED_CSS)
+        self.assertIn("#2A0D45 35%", SHARED_CSS)
+        self.assertIn("#FF3ACD 100%", SHARED_CSS)
+        self.assertIn('[data-testid="stAppViewContainer"]::before', SHARED_CSS)
 
     def test_css_hides_deploy_control_and_styles_native_labels(self):
         self.assertIn('[data-testid="stDeployButton"]', SHARED_CSS)

@@ -4,9 +4,9 @@
 
 [theme]
 primaryColor = "#8A00FF"
-backgroundColor = "#F7F4F8"
-secondaryBackgroundColor = "#FFFFFF"
-textColor = "#1F1726"
+backgroundColor = "#080511"
+secondaryBackgroundColor = "#140A24"
+textColor = "#F5EEFF"
 font = "sans serif"
 
 [browser]
