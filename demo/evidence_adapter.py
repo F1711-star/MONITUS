@@ -185,7 +185,12 @@ class ReadOnlyHederaEvidenceProvider:
 
         if record is None:
             return None
-        raw = record.to_public_dict() if hasattr(record, "to_public_dict") else dict(record)
+        if hasattr(record, "to_public_dict"):
+            raw = record.to_public_dict()
+        elif hasattr(record, "to_dict"):
+            raw = record.to_dict()
+        else:
+            raw = dict(record)
         self._cache[key] = dict(raw)
         return dict(raw)
 

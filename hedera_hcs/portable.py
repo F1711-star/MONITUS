@@ -44,6 +44,11 @@ from .query import EvidenceQuery
 
 PROOF_SCHEMA_VERSION = "monitus.hedera.testnet.proof.v1"
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+# The Command Center v2 proof is checked first. The older standalone Sprint 02
+# proof remains available only as a separate historical fixture.
+COMMAND_CENTER_PROOF_PATH = (
+    PROJECT_ROOT / "docs" / "evidence" / "hedera-command-center-proof.json"
+)
 DEFAULT_PROOF_PATH = PROJECT_ROOT / "docs" / "evidence" / "hedera-testnet-proof.json"
 TX_PATTERN = re.compile(r"^\d+\.\d+\.\d+@\d{1,10}\.\d{1,9}$")
 MIRROR_TX_PATTERN = re.compile(r"^\d+\.\d+\.\d+-\d{1,10}-\d{1,9}$")
@@ -122,12 +127,40 @@ class LiveVerificationResult:
 
 
 def resolve_proof_path(path: str | Path | None = None) -> Path:
-    """Resolve a portable proof path without relying on the current directory."""
+    """Resolve a portable proof path without relying on the current directory.
+
+    Relative paths are anchored to the repository root so a caller's current
+    working directory cannot silently select a different proof artifact.
+    """
     if path is None:
-        return DEFAULT_PROOF_PATH
+        return DEFAULT_PROOF_PATH.resolve()
     if not isinstance(path, (str, Path)):
         raise PublicProofError("Proof path must be a string or pathlib.Path")
-    return Path(path)
+    candidate = Path(path)
+    if not candidate.is_absolute():
+        candidate = PROJECT_ROOT / candidate
+    return candidate.resolve()
+
+
+def candidate_proof_paths(path: str | Path | None = None) -> tuple[Path, ...]:
+    """Return deterministic proof sources in a fixed, auditable order.
+
+    An explicit ``path`` is authoritative and disables discovery. With no
+    explicit path, the Command Center v2 proof is checked before the historical
+    Sprint 02 proof. Each source is validated independently and must still
+    match the complete four-field query before any record is returned.
+    """
+    if path is not None:
+        return (resolve_proof_path(path),)
+    ordered = (COMMAND_CENTER_PROOF_PATH, DEFAULT_PROOF_PATH)
+    result: list[Path] = []
+    seen: set[Path] = set()
+    for candidate in ordered:
+        resolved = Path(candidate).resolve()
+        if resolved not in seen:
+            seen.add(resolved)
+            result.append(resolved)
+    return tuple(result)
 
 
 def _require_mapping(value: Any, name: str) -> Mapping[str, Any]:

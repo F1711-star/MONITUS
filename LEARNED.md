@@ -1069,3 +1069,40 @@ Objectif : inclure l'implémentation fédérée comme module expérimental isol�
 - La publication Hedera et la ratification du contrat restent des décisions séparées, coordonnées par FIRAS.
 - Aucune écriture Hedera, publication, clé, portefeuille, signature, fusion dans master, modification de la branche validée, PR GitHub ni historique réécrit n'a eu lieu pendant cette tâche.
 - Incertitude : les décisions de licence et d'attribution des actifs ne sont pas encore arrêtées ; le README ne revendique aucun propriétaire ni licence.
+
+## 30 novembre 2026 - CHAHD-06A : découverte de la preuve portable et préparation finale
+
+### 1) Portée et sûreté
+- Branche de départ : `integration/monitus-final-candidate` à `cf47d42cdb3f1bb13f0b2f7784c4d9bee8604b4c`, arbre de travail propre. Les branches protégées et les branches sources sont restées inchangées après `fetch origin`.
+- La branche FIRAS `handoff/firas-final-delivery` n'existe ni localement ni sur `origin` au moment de la vérification. Elle n'a pas été fusionnée.
+- La branche FIRAS gelée `3509703b9b4ea0d80d5fab1a022247ce93a71460` n'a pas été modifiée. Aucun exporteur FIRAS n'a été réécrit.
+
+### 2) Cause réelle du problème
+- `ensure_default_evidence_provider()` construit `ReadOnlyHederaEvidenceProvider()` sans `proof_path`. Le service partagé appelait alors `load_public_proof(self.proof_path)` avec `None`, ce qui sélectionnait uniquement `docs/evidence/hedera-testnet-proof.json`, la preuve historique v1 de Sprint 02.
+- Le fichier attendu `docs/evidence/hedera-command-center-proof.json` n'était donc jamais consulté.
+- Un second défaut a été découvert par les tests : le service partagé renvoie `PublicEvidenceRecord`, qui expose `to_dict()`, tandis que l'adaptateur ne gérait que `to_public_dict()` ou `dict(record)`. Une preuve réellement trouvée aurait donc été transformée en état `unavailable`.
+
+### 3) Correction minimale appliquée
+- `hedera_hcs/portable.py` : ajout de `COMMAND_CENTER_PROOF_PATH`, ancrage des chemins relatifs à la racine du dépôt, et fonction `candidate_proof_paths()` qui renvoie un ordre déterministe : preuve Command Center v2 puis preuve historique v1.
+- `hedera_hcs/service.py` : `get_matching_evidence()` essaie chaque source de manière indépendante et ne renvoie un enregistrement que si la requête exacte à quatre champs correspond.
+- `demo/evidence_adapter.py` : conversion compatible de `to_public_dict()`, puis `to_dict()`, puis `dict(record)`.
+- `tests/test_hedera_proof_discovery.py` : 18 tests synthétiques avec fichiers temporaires et mocks. Aucune fausse preuve n'a été écrite sous le nom réel `hedera-command-center-proof.json`.
+
+### 4) Frontière de confiance
+- Une preuve Command Center correctement structurée, même avec des hachages internes cohérents, reste `pending` avec `verification_provenance=unverified_import` tant qu'une vérification publique indépendante n'a pas été réalisée.
+- La preuve historique v1 conserve sa provenance `captured_historical` et reste isolée par sa requête exacte.
+- La présence du fichier à un chemin attendu ne suffit pas à le promouvoir en `verified`. Aucune logique de canonicalisation ni de publication n'a été modifiée.
+- Compatibilité attendue de l'exporteur FIRAS : écrire un document au format existant `monitus.hedera.testnet.proof.v1`, avec charge canonique v2 exacte, réseau `testnet`, métadonnées publiques complètes et aucun champ secret. La correction CHAHD ne fabrique pas ces métadonnées.
+
+### 5) Validation réelle
+- Nouveaux tests : 18 tests, `OK` en 0,415 s.
+- Suite complète : 454 tests découvertes, `OK (skipped=1)` en 120,380 s. Le skip est le test Hedera réel opt-in. Les chemins d'écriture blockchain ont été désactivés.
+- Porte canonique dans deux processus neufs : PID 2088 et 7312, tous les contrôles vrais. Incident `INC-62910CA8065DE496CA113941`, assessment `417925330aced3810ee5c7772e954dabd3da02b90138a506436e6160f35c50ac`, payload `5ec620d017e42d3f39e7b2e64740ec8dd8b15480b723f4a1d848710476a66617`, enveloppe `69901a966aceb8746703c51bff47b67671206ef3371db03742fe1b80f757e2bf`, `upstream_evidence_hash=null`, `not_published`.
+- QA navigateur sur le port libre 8512, URL `http://127.0.0.1:8512/` : cinq sections opérationnelles, trois scénarios sélectionnés, requête exacte du `2024-03-18` confirmée, bouton `Refresh evidence lookup` sans preuve sans échec d'application, zéro erreur console. Le premier serveur de QA a été arrêté par le délai de 120 s du shell ; un second serveur avec une durée plus longue a permis de refaire la vérification proprement.
+- Captures hors dépôt : `01-overview-regional-outbreak.png`, `02-evidence-audit-2024-03-18.png` et `03-response-coordination.png` dans `C:\Users\Chahd\AppData\Local\Temp\opencode\monitus-chahd06a-qa\screenshots`.
+
+### 6) Limites et décisions restantes
+- Aucune publication Hedera, écriture blockchain, transaction, topic, clé, portefeuille, signature, fusion dans master, PR, modification de branche protégée ni force-push n'a eu lieu.
+- Le dépôt reste public et sans `LICENSE`, `COPYING` ou `NOTICE`. Aucune licence ni attribution n'a été inventée.
+- La branche candidate reste locale tant que l'autorisation explicite des propriétaires de publier le code et les actifs n'est pas confirmée.
+- Incertitude : la future preuve FIRAS devra être publiée puis vérifiée de façon publique et indépendante avant tout affichage `verified` ; ce travail n'a pas été fait ici.

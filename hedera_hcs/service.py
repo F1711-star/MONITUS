@@ -578,15 +578,20 @@ class HCSEvidenceService:
             ):
                 return self._public_record(stored)
 
-        from .portable import PublicProofError, load_public_proof
+        from . import portable
 
-        try:
-            proof = load_public_proof(self.proof_path)
-        except (PublicProofError, EvidenceContractError, CanonicalEvidenceError):
-            return None
-        if proof.query != query:
-            return None
-        return proof.record.to_public_record()
+        for path in portable.candidate_proof_paths(self.proof_path):
+            try:
+                proof = portable.load_public_proof(path)
+            except (
+                portable.PublicProofError,
+                EvidenceContractError,
+                CanonicalEvidenceError,
+            ):
+                continue
+            if proof.query == query:
+                return proof.record.to_public_record()
+        return None
 
     def import_public_proof(
         self,
