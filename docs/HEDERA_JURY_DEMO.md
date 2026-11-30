@@ -116,7 +116,7 @@ result = reverify_public_proof(proof, verifier=MirrorNodeVerifier())
 print(result.status, result.verified, result.provenance)
 ```
 
-For a future command-center proof:
+For the genuine Command Center sequence 2 proof:
 
 ```bash
 PYTHONPATH="$PWD" python scripts/hedera_jury_demo.py --proof docs/evidence/hedera-command-center-proof.json
@@ -166,46 +166,14 @@ Compatibility notes:
 - Successful live authentication requires explicit read-only reverification (`reverify_public_proof` / service verification path). Exporting a file does **not** automatically make the dashboard show it as verified unless the consuming provider performs live verification.
 - On the final candidate, **Verify with Hedera Mirror Node (read-only)** runs the explicit check for the exact portable proof. **Refresh evidence lookup** stays local. A mismatch remains visible if the next check is inconclusive.
 
-## Future publication and recovery commands (NOT EXECUTED)
+## Completed FIRAS-06 publication
 
-Do not run publication without separate explicit FIRAS-05B/authorized publication instruction and a final approved combined source pin.
-
-```bash
-# 1) Offline preparation (read-only)
-PYTHONPATH="$PWD" python scripts/hedera_command_center_publication.py prepare
-
-# 2) Public duplicate inspection (read-only)
-curl -s "https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11662667/messages?limit=100&order=asc"
-
-# 3) Local unresolved-attempt inspection (read-only)
-PYTHONPATH="$PWD" python scripts/hedera_hcs_demo.py --store <durable-store> inspect --incident-id INC-62910CA8065DE496CA113941 --payload-hash 5ec620d017e42d3f39e7b2e64740ec8dd8b15480b723f4a1d848710476a66617
-
-# 4) Publication — NOT EXECUTED
-PYTHONPATH="$PWD" python scripts/hedera_command_center_publication.py --store <durable-store> publish --allow-testnet-publish
-
-# 5) Independent verification (read-only)
-PYTHONPATH="$PWD" python scripts/hedera_hcs_demo.py --store <durable-store> verify --incident-id INC-62910CA8065DE496CA113941 --payload-hash 5ec620d017e42d3f39e7b2e64740ec8dd8b15480b723f4a1d848710476a66617
-
-# 6) Recovery after ambiguous result (read-only recovery path)
-PYTHONPATH="$PWD" python scripts/hedera_hcs_demo.py --store <durable-store> recover --incident-id INC-62910CA8065DE496CA113941 --payload-hash 5ec620d017e42d3f39e7b2e64740ec8dd8b15480b723f4a1d848710476a66617
-
-# 7) Sanitized portable proof export (read-only, after genuine verified record exists)
-PYTHONPATH="$PWD" python scripts/hedera_export_proof.py --store <durable-store> export \
-  --incident-id INC-62910CA8065DE496CA113941 \
-  --payload-hash 5ec620d017e42d3f39e7b2e64740ec8dd8b15480b723f4a1d848710476a66617 \
-  --assessment-date 2024-03-18 --scenario regional_outbreak \
-  --output docs/evidence/hedera-command-center-proof.json
-
-# 8) Fresh-process credential-free verification
-PYTHONPATH="$PWD" python scripts/hedera_jury_demo.py --proof docs/evidence/hedera-command-center-proof.json
-
-# 9) Actual tamper demonstration (read-only, no write)
-PYTHONPATH="$PWD" python scripts/hedera_jury_demo.py --proof docs/evidence/hedera-command-center-proof.json
-
-# 10) GitHub proof delivery: commit/push only the sanitized proof after explicit review; never commit .env or private stores.
-```
-
-Durable store: `/home/firas/2 FIRAS/ISIMM/Projects/MONITUS/.worktrees/hedera-hcs/data/hedera/evidence-command-center.json`. Use one designated publisher process. Preserve original transaction ID on ambiguity; do not blindly resubmit.
+The [FIRAS-06 report](evidence/hedera-command-center-publication-report.md) records
+the single authorized publication for `INC-62910CA8065DE496CA113941`. Use the
+[sequence 2 message](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11662667/messages/2)
+and [transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.10621505-1796070315-251350641)
+or follow the [read-only Windows demo](DEMO_RUNBOOK.md#11-public-mirror-node-verification-and-tamper-comparison).
+Do not republish or re-export the committed proof.
 
 ## 60–90 second jury explanation
 
@@ -213,9 +181,8 @@ Durable store: `/home/firas/2 FIRAS/ISIMM/Projects/MONITUS/.worktrees/hedera-hcs
 
 ## Known limitations
 
-- The assessment-specific Command Center proof is **not published** in this sprint; no authorization was given.
 - Export requires an already verified genuine record; it cannot create one.
 - Live verification depends on Mirror Node availability; temporary outage is reported as inconclusive, not a mismatch.
 - EvidenceRecord RLock coordinates threads in one Python process; it is **not** a cross-process/distributed lock.
-- Without a genuine exact Command Center proof, the reference assessment remains `not_published`.
+- A missing local record does not establish the state of the public ledger.
 - No hospital-level signing is claimed unless explicitly implemented.

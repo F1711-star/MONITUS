@@ -1,6 +1,6 @@
 # MONITUS final demonstration runbook
 
-Use this runbook for a Windows / PowerShell demonstration from the final-candidate worktree. All data is synthetic. No Hedera credentials, signing, wallet, or write flag is needed for the dashboard.
+Use this runbook for a Windows / PowerShell demonstration from the final release clone or validated candidate worktree. All data is synthetic. No Hedera credentials, signing, wallet, or write flag is needed for the dashboard.
 
 ## 1. Fresh clone setup
 
@@ -9,7 +9,7 @@ git clone https://github.com/chahd17/MONITUS.git
 cd MONITUS
 ```
 
-For this delivery, use the provided `integration/monitus-final-candidate` worktree rather than modifying `integration/monitus-release` or `master`. The candidate branch is intentionally left unpushed until its report is reviewed and FIRAS coordination is confirmed.
+For the validated Windows workspace, use `C:\Users\Chahd\MONITUS-final-candidate` with the existing interpreter at `C:\Users\Chahd\MONITUS\.venv\Scripts\python.exe`. In a fresh clone, use the local environment below instead.
 
 If a fresh worktree is needed from a repository that already has the candidate branch:
 
@@ -39,7 +39,7 @@ The Hedera SDK is optional and is not used by the normal dashboard:
 
 ## 3. Credential-free startup
 
-Set a repository-scoped Python path and explicitly disable live paths for the session:
+Set a repository-scoped Python path and explicitly disable write paths for the session:
 
 ```powershell
 $env:PYTHONPATH = (Get-Location).Path
@@ -55,19 +55,20 @@ No `.env` file is required. `demo/evidence_adapter.py` builds an exact query and
 ## 4. Dashboard launch
 
 ```powershell
-.\.venv\Scripts\python.exe -m streamlit run demo/dashboard.py --server.port 8504
+$python = '.\.venv\Scripts\python.exe' # Or the validated existing interpreter above
+& $python -m streamlit run demo/dashboard.py --server.address 127.0.0.1 --server.port 8523
 ```
 
-Open <http://127.0.0.1:8504>.
+Open <http://127.0.0.1:8523>.
 
-If port `8504` is busy, choose a verified free port and use it consistently:
+If port `8523` is busy, choose a verified free port and use it consistently:
 
 ```powershell
 $port = 8513
 if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
     Write-Output "Port $port busy: choose another."
 } else {
-    .\.venv\Scripts\python.exe -m streamlit run demo/dashboard.py --server.port $port
+    & $python -m streamlit run demo/dashboard.py --server.address 127.0.0.1 --server.port $port
 }
 ```
 
@@ -91,7 +92,7 @@ Total target: 4–5 minutes. The sequence is reproducible and uses only runtime 
 | 0:00–0:40 | Overview | Guided note, operational snapshot, three comparison cards | "One pipeline, three synthetic scenarios. No scenario is hardcoded; all counts come from the live detectors." |
 | 0:40–1:30 | Overview → Hospital Network | Comparison counts, then per-site timeseries | "Normal produces no signal, a reporting error stays isolated, and the regional scenario produces a persistent multi-site signal." |
 | 1:30–2:50 | Incident Center | Review-required date, hospital-level table, corroboration, persistence, checks | "Tunis and Sousse both exceed their own thresholds on the same date; two flagged sites meet quorum, and two regional days meet persistence." |
-| 2:50–3:40 | Evidence & Audit | Exact four-field query, canonical incident ID, honest unavailable state | "The audit view asks for one exact incident identity. No matching published record exists, so the dashboard says so instead of inventing proof." |
+| 2:50–3:40 | Evidence & Audit | Exact query, imported pending state, explicit live verification, sequence 2 | "The file is locally consistent. We verify it independently against the public Mirror Node before showing a verified badge." |
 | 3:40–4:20 | Response Coordination | Selected incident context, three-step workflow, simulated checkboxes | "The signal reaches people, not automation. Nothing is dispatched, signed, or recorded." |
 | 4:20–5:00 | Close | Recap and boundaries | "Explainable statistics, exact evidence identity, and a human authorization boundary." |
 
@@ -128,25 +129,27 @@ In **Regional outbreak**:
 
 The `2024-03-18` date is the default the interface derives from the assessments, not a hardcoded fixture. Selecting another date updates the same shared context across sections.
 
-Do **not** claim this assessment is published. The golden artifact remains `not_published` with `upstream_evidence_hash=null`.
+This assessment was anchored by FIRAS-06. The golden preparation fixture remains `not_published` with `upstream_evidence_hash=null`; it is not a ledger lookup.
 
 ## 7. Evidence & Audit
 
 The panel uses a credential-free, read-only adapter and a four-field exact query. Explain:
 
-- `PROPOSED · pending joint ratification` is the contract status;
+- `RATIFIED · joint owner approval` is the contract status;
 - a matching record is shown only when all four fields match;
 - provenance text distinguishes captured historical, live, offline prepared, unavailable, and mismatch states;
 - when no exact record exists, the panel states “No exact provider record for this assessment”; the local view cannot establish publication status;
 - Hedera does not prove clinical correctness or human authorization.
 
-If an exact portable proof is available, use **Verify with Hedera Mirror Node (read-only)** for an independent check. **Refresh evidence lookup** only rereads local evidence. An indexing delay or unavailable Mirror Node cannot establish verification or clear an authoritative mismatch. The selected incident remains investigable in the other sections.
+In a fresh session, the bundled sequence 2 proof starts `pending/unverified_import`. Click **Verify with Hedera Mirror Node (read-only)**. On success, show `verified/live_reverification`, verification freshness, topic `0.0.11662667`, sequence `2`, transaction `0.0.10621505@1796070315.251350641`, and consensus timestamp `1796070323.221649126` (`2026-11-30 20:25:23.221649126 UTC`). Use the [public message](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11662667/messages/2) and [transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.10621505-1796070315-251350641) as independent references.
+
+Switch between Dark and Light to show the same verified session result. **Refresh evidence lookup** only rereads local evidence. An indexing delay or unavailable Mirror Node cannot establish verification or clear an authoritative mismatch.
 
 Offline preparation can be repeated safely:
 
 ```powershell
 $env:PYTHONPATH = (Get-Location).Path
-.\.venv\Scripts\python.exe scripts/hedera_command_center_publication.py prepare
+& $python scripts/hedera_command_center_publication.py prepare
 ```
 
 Expected result includes `status="not_published"`, `published=false`, `mode="dry_run"`, and matching expected hashes. It performs no network request and creates no evidence store.
@@ -200,27 +203,24 @@ The existing scripts are:
 
 They write fixed paths under `reports/` and accept no output-directory argument. Use a disposable clone for a non-mutating script demonstration.
 
-## 11. Public Mirror Node verification
+## 11. Public Mirror Node verification and tamper comparison
 
-Only when a genuine matching publication has been independently confirmed and a local evidence store exists:
+From the release worktree, use the bundled portable proof. No local evidence store or signing credentials are needed:
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/hedera_hcs_demo.py `
-  --store data/hedera/evidence-sprint04.json `
-  verify --incident-id INC-62910CA8065DE496CA113941
+& $python scripts/hedera_jury_demo.py --proof docs/evidence/hedera-command-center-proof.json
 ```
 
-This command is read-only with respect to Hedera and needs no private key. Run it only for a record whose four query fields match the reference assessment. A `submitted` receipt, the Sprint 02 proof, or an offline prepared record is not a verified publication.
+The original and anchored payload hashes match: `5ec620d017e42d3f39e7b2e64740ec8dd8b15480b723f4a1d848710476a66617` → **MATCH**. Appending a synthetic marker to `explanation` in memory gives `a4b1737adf001a8e83491a14b57747488df4ceab999a2608dbfec936dfdf151f` → **MISMATCH**. The proof is unchanged and no transaction is sent.
 
 ### Offline fallback with accurate provenance
 
 If the network or ledger is unavailable:
 
 1. Keep the dashboard in **Evidence & Audit** and show the exact four-field query.
-2. State that no matching published record is claimed.
-3. Run the `prepare` command from section 7 and show `not_published`.
-4. Refer to `docs/evidence/hedera-command-center-golden.json` as the tracked canonical reference, not as an on-chain record.
-5. If showing the Sprint 02 proof, label it explicitly as a separate historical simulated incident.
+2. Explain that the sequence 2 artifact is a captured publication record, but a fresh live check is unavailable. Do not present the file or a prior session result as fresh verification.
+3. Use the jury command for local MATCH/MISMATCH and distinguish that result from the live verdict. The `prepare` command in section 7 is an optional offline canonical check, not a ledger status query.
+4. If showing the Sprint 02 proof, label it as a separate historical synthetic incident.
 
 ## 12. Safe close
 
@@ -232,6 +232,9 @@ Before ending the demonstration, confirm that:
 - the federated scripts were not started from the dashboard;
 - canonical data, detection thresholds, and source branches were not modified.
 
+Final regression with both write/test opt-in flags set to `0`: 486 discovered,
+485 passed, no failures or errors, and one intentional real-testnet opt-in skip.
+
 ## 13. Mandated disclosures
 
 State all of the following during the jury demonstration:
@@ -239,8 +242,7 @@ State all of the following during the jury demonstration:
 - All data is synthetic and aggregated; no real patient data is used.
 - Detections are statistical signals, not clinical diagnoses or confirmed outbreaks.
 - The dashboard surfaces signals for human review; it does not diagnose, prescribe, or dispatch resources.
-- Hedera logging is not active for this assessment; the golden artifact is `not_published`.
-- No blockchain transaction, wallet, signing, or mainnet/testnet interaction occurs in this demonstration.
+- The March 18 hash was previously anchored on testnet; Hedera proves evidence integrity and timestamp, not clinical correctness.
+- This demonstration uses read-only public testnet requests and performs no blockchain transaction, wallet access, signing, or mainnet interaction.
 - The federated module is a separate simulation using ordinary FedAvg, without secure aggregation or differential privacy, and without clinical validation.
-- Contract status is proposed and awaiting joint ratification; consumer acceptance is conditional.
-- The candidate branch is intentionally unpushed pending review and FIRAS coordination.
+- The jointly ratified contract does not authorize additional transactions.

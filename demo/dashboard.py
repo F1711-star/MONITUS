@@ -129,11 +129,11 @@ SEVERITY_ORDER = (
     "ISOLATED_ANOMALY",
 )
 
-# Shared evidence contract v2 (PROPOSED, pending joint ratification). The
+# Jointly ratified shared evidence contract. The
 # dashboard renders only provider-supplied fields after an exact query gate.
 # See docs/HEDERA_EVIDENCE_CONTRACT.md for the authoritative current document.
 EVIDENCE_SCHEMA_VERSION = "monitus.evidence-record.v1"
-EVIDENCE_CONTRACT_STATUS = "PROPOSED · pending joint ratification"
+EVIDENCE_CONTRACT_STATUS = "RATIFIED · joint owner approval"
 EVIDENCE_STATES = EVIDENCE_DISPLAY_STATES
 EVIDENCE_OPTIONAL_FIELDS = EVIDENCE_PUBLIC_FIELDS
 EVIDENCE_STATE_META = {
@@ -1801,8 +1801,8 @@ def render_evidence_audit(data: Dict, scenario: str) -> None:
         st.caption(f"Verification freshness: {freshness}")
 
     st.caption(
-        f"Contract {EVIDENCE_CONTRACT_STATUS}. Consumer compatibility acceptance "
-        "passed conditionally; joint ratification and publication remain separate."
+        f"Contract {EVIDENCE_CONTRACT_STATUS}. Verification is independent "
+        "and read-only."
     )
     if st.button("Continue to Response Coordination", key="evidence_to_response"):
         request_navigation("Response Coordination", selected_date)
@@ -1863,8 +1863,8 @@ def render_response_coordination(data: Dict, scenario: str) -> None:
     st.markdown(
         '<div class="mu-note"><strong>Human review only.</strong> MONITUS surfaces '
         "signals for people to assess. It does not issue clinical instructions, "
-        "escalate emergencies, or execute enforceable authorization. Hedera "
-        "logging is planned, not active.</div>",
+        "escalate emergencies, or execute enforceable authorization. "
+        "Simulated response actions are not recorded on Hedera.</div>",
         unsafe_allow_html=True,
     )
 

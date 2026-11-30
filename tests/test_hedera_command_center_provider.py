@@ -9,6 +9,9 @@ is loaded, no network call is made and no write or signing API is invoked.
 from __future__ import annotations
 
 import unittest
+from contextlib import ExitStack
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import mock
 
 from demo.dashboard import (
@@ -23,6 +26,7 @@ from demo.evidence_adapter import (
     evaluate_evidence_record,
 )
 from demo.dashboard import compute_scenario
+from hedera_hcs import persistence, portable
 from hedera_hcs.canonical import INCIDENT_V2_SCHEMA_VERSION
 from hedera_hcs.evidence import (
     EVIDENCE_RECORD_SCHEMA_VERSION,
@@ -31,6 +35,7 @@ from hedera_hcs.evidence import (
     PROVENANCE_LIVE,
     PROVENANCE_LIVE_UNVERIFIED,
     PROVENANCE_OFFLINE_PREPARED,
+    PROVENANCE_UNVERIFIED_IMPORT,
     SOURCE_HEDERA_TESTNET,
     SOURCE_OFFLINE_SIMULATION,
 )
@@ -357,13 +362,19 @@ class TestProviderSafety(unittest.TestCase):
         self.assertEqual(provider._cache, {})
 
     def test_23_credential_free_provider_initialization(self):
-        with mock.patch(
-            "urllib.request.urlopen", side_effect=AssertionError("network call")
-        ), mock.patch.object(
-            TestnetConfig, "from_env", side_effect=AssertionError("credentials loaded")
-        ), mock.patch.object(
-            EvidenceStore, "_write_unlocked", side_effect=AssertionError("store write")
-        ):
+        with TemporaryDirectory() as tmp, ExitStack() as stack:
+            root = Path(tmp)
+            stack.enter_context(mock.patch.object(
+                portable, "COMMAND_CENTER_PROOF_PATH", root / "absent-proof.json",
+            ))
+            stack.enter_context(mock.patch.object(
+                persistence, "DEFAULT_STORE_PATH", root / "absent-store.json",
+            ))
+            guards = [
+                stack.enter_context(mock.patch("urllib.request.urlopen", side_effect=AssertionError)),
+                stack.enter_context(mock.patch.object(TestnetConfig, "from_env", side_effect=AssertionError)),
+                stack.enter_context(mock.patch.object(EvidenceStore, "_write_unlocked", side_effect=AssertionError)),
+            ]
             provider = ReadOnlyHederaEvidenceProvider()
             self.assertIsNone(provider.lookup(reference_assessment(), SCENARIO))
             set_evidence_provider(None)
@@ -371,49 +382,48 @@ class TestProviderSafety(unittest.TestCase):
             self.assertIsNone(
                 hedera_evidence_for_assessment(reference_assessment(), SCENARIO)
             )
+            for guard in guards:
+                guard.assert_not_called()
 
     def test_24_no_write_or_signing_apis_during_startup_rerun_refresh(self):
         set_evidence_provider(None)
-        with mock.patch.object(
-            TestnetConfig, "from_env", side_effect=AssertionError("credentials loaded")
-        ), mock.patch.object(
-            TestnetHCSAdapter,
-            "submit",
-            side_effect=AssertionError("submit called"),
-        ), mock.patch.object(
-            TestnetHCSAdapter,
-            "create_topic",
-            side_effect=AssertionError("create_topic called"),
-        ), mock.patch.object(
-            HCSEvidenceService,
-            "submit_testnet",
-            side_effect=AssertionError("submit_testnet called"),
-        ), mock.patch.object(
-            HCSEvidenceService,
-            "create_offline_evidence",
-            side_effect=AssertionError("create_offline_evidence called"),
-        ), mock.patch.object(
-            HCSEvidenceService,
-            "verify_existing",
-            side_effect=AssertionError("verify_existing called"),
-        ), mock.patch.object(
-            HCSEvidenceService,
-            "recover_existing",
-            side_effect=AssertionError("recover_existing called"),
-        ), mock.patch.object(
-            EvidenceStore,
-            "_write_unlocked",
-            side_effect=AssertionError("store write called"),
-        ):
-            ensure_default_evidence_provider()
-            self.assertIsNone(
-                hedera_evidence_for_assessment(reference_assessment(), SCENARIO)
-            )
-            self.assertIsNone(
-                hedera_evidence_for_assessment(
-                    reference_assessment(), SCENARIO, refresh=True
+        with TemporaryDirectory() as tmp, ExitStack() as stack:
+            root = Path(tmp)
+            artifact = root / "public-proof-fixture-copy.json"
+            artifact.write_bytes(portable.COMMAND_CENTER_PROOF_PATH.read_bytes())
+            stack.enter_context(mock.patch.object(portable, "COMMAND_CENTER_PROOF_PATH", artifact))
+            stack.enter_context(mock.patch.object(persistence, "DEFAULT_STORE_PATH", root / "empty-store.json"))
+            guards = [
+                stack.enter_context(mock.patch.object(owner, name, side_effect=AssertionError(name)))
+                for owner, name in (
+                    (TestnetConfig, "from_env"),
+                    (TestnetHCSAdapter, "__init__"),
+                    (TestnetHCSAdapter, "submit"),
+                    (TestnetHCSAdapter, "create_topic"),
+                    (HCSEvidenceService, "submit_testnet"),
+                    (HCSEvidenceService, "create_offline_evidence"),
+                    (HCSEvidenceService, "verify_existing"),
+                    (HCSEvidenceService, "recover_existing"),
+                    (EvidenceStore, "_write_unlocked"),
+                    (portable.MirrorNodeVerifier, "__init__"),
                 )
-            )
+            ]
+            guards.append(stack.enter_context(mock.patch("urllib.request.urlopen", side_effect=AssertionError)))
+            ensure_default_evidence_provider()
+            assessment = reference_assessment()
+            for refresh in (False, False, True):
+                raw = hedera_evidence_for_assessment(assessment, SCENARIO, refresh=refresh)
+                gated = evaluate_evidence_record(raw, assessment_query(assessment))
+                self.assertEqual(gated["state"], "pending")
+                self.assertEqual(gated["provenance"], PROVENANCE_UNVERIFIED_IMPORT)
+                self.assertFalse(gated["is_verified"])
+                self.assertIsNone(raw["verified_at"])
+            self.assertIsNone(hedera_evidence_for_assessment(assessment, "normal"))
+            self.assertIsNone(hedera_evidence_for_assessment(
+                dict(assessment, explanation="Synthetic changed payload fixture"), SCENARIO,
+            ))
+            for guard in guards:
+                guard.assert_not_called()
         set_evidence_provider(None)
 
 

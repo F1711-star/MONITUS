@@ -362,6 +362,16 @@ class TestPremiumVisualSystem(unittest.TestCase):
         self.assertIn("--mu-background:#0B1A30", theme.stylesheet("Dark"))
         self.assertIn("--mu-background:#FFFFFF", theme.stylesheet("Light"))
 
+    def test_shared_styles_keep_transparent_branding_and_keyboard_controls(self):
+        css = theme.SHARED_CSS
+        self.assertIn(".mu-topbar-mark, .mu-brand-mark", css)
+        self.assertIn("background: transparent", css)
+        self.assertIn('[data-testid="stAppDeployButton"] { display: none; }', css)
+        self.assertIn('[data-testid="stWidgetLabel"] p', css)
+        self.assertIn('[data-testid="stCheckbox"] label', css)
+        self.assertIn(":focus-visible", css)
+        self.assertIn(".mu-workflow { grid-template-columns: 1fr; }", css)
+
     def test_chart_themes_change_presentation_without_changing_data(self):
         data = compute_scenario("regional_outbreak")
         frame = hospital_frame(data["individual"], "HOSP_TUN")

@@ -4,11 +4,11 @@
 
 # MONITUS
 
-**Synthetic cross-hospital outbreak-signal dashboard with a proposed Hedera evidence path and an isolated federated-learning simulation.**
+**Synthetic cross-hospital outbreak-signal dashboard with verifiable Hedera testnet evidence and an isolated federated-learning simulation.**
 
 MONITUS is a hackathon-ready prototype for exploring how hospitals can compare **aggregate, synthetic, non-patient-identifying** signals, review statistical and AI-generated alerts, and preserve an audit trail for later human authorization. It is **not** a clinical product and does **not** contain real patient data.
 
-![Status](https://img.shields.io/badge/data-synthetic-only-blue) ![Dashboard](https://img.shields.io/badge/dashboard-Command%20Center-purple) ![Hedera](https://img.shields.io/badge/evidence-PROPOSED-orange) ![Federated](https://img.shields.io/badge/federated-isolated%20experimental-yellow)
+![Status](https://img.shields.io/badge/data-synthetic--only-blue) ![Dashboard](https://img.shields.io/badge/dashboard-Command%20Center-004C87) ![Hedera](https://img.shields.io/badge/evidence-Hedera%20testnet-009BC4) ![Federated](https://img.shields.io/badge/federated-isolated%20experimental-yellow)
 
 ---
 
@@ -30,7 +30,7 @@ The repository implements:
 2. Three deterministic synthetic scenarios: `Normal baseline`, `Regional outbreak`, and `Reporting error`.
 3. Existing detection components: anomaly, EWMA, regional corroboration, and the Step 3.3 ML detector.
 4. A read-only, credential-free Hedera evidence adapter using the shared canonicalization payload and an exact four-field query.
-5. A proposed evidence contract and golden artifact that remains `not_published`.
+5. A jointly ratified evidence contract and a genuine, independently verifiable Hedera testnet proof.
 6. An **isolated, opt-in** federated simulation: three synthetic hospital clients, local logistic regression, and sample-weighted FedAvg.
 7. A complete safe regression suite; live blockchain-write tests are opt-in and skipped by default.
 
@@ -82,14 +82,15 @@ See `docs/ML_REVIEW_NOTES.md` for the detector review and benchmark context.
 
 ## 6. Hedera evidence workflow
 
-The evidence path is **PROPOSED · pending joint ratification** and is not an approval or a publication claim.
+The [evidence contract](docs/HEDERA_EVIDENCE_CONTRACT.md) is **jointly ratified**. FIRAS-06 anchored the reference assessment on Hedera testnet, topic `0.0.11662667`, sequence `2`.
 
 1. The real assessment is derived from `regional_outbreak` on `2024-03-18`.
 2. Shared canonicalization derives incident `INC-62910CA8065DE496CA113941`.
 3. The canonical payload SHA-256 is `5ec620d017e42d3f39e7b2e64740ec8dd8b15480b723f4a1d848710476a66617`.
 4. The envelope SHA-256 is `69901a966aceb8746703c51bff47b67671206ef3371db03742fe1b80f757e2bf`.
 5. `demo/evidence_adapter.py` builds an exact four-field query and asks the provider for a matching record only.
-6. The bundled golden artifact in `docs/evidence/hedera-command-center-golden.json` is `not_published`, with `upstream_evidence_hash=null`.
+6. The [bundled proof](docs/evidence/hedera-command-center-proof.json) loads as `pending/unverified_import` in a fresh session. Click **Verify with Hedera Mirror Node (read-only)** to independently authenticate the [message](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11662667/messages/2) and [transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.10621505-1796070315-251350641).
+7. The separate golden preparation fixture retains `not_published` and `upstream_evidence_hash=null`; its status is not a ledger lookup.
 
 The historical Sprint 02 testnet proof uses incident `SYN-INC-2026-11-29-REGIONAL-001`, topic `0.0.11662667`, sequence `1`, and payload hash `814052a9744f80e7ad848d613c476d6a505b24be55c1623dc2c2aff88c312611`. It is a separate simulated incident and must **never** be attached to the `2024-03-18` reference assessment.
 
@@ -160,10 +161,12 @@ The normal dashboard and test suite do not need Hedera credentials, the SDK, int
 
 ```powershell
 $env:PYTHONPATH = (Get-Location).Path
-.\.venv\Scripts\python.exe -m streamlit run demo/dashboard.py --server.port 8504
+$env:MONITUS_RUN_REAL_HEDERA_TEST = '0'
+$env:MONITUS_ALLOW_HCS_WRITE = '0'
+.\.venv\Scripts\python.exe -m streamlit run demo/dashboard.py --server.address 127.0.0.1 --server.port 8523
 ```
 
-Open <http://127.0.0.1:8504>. The first Plotly render may take longer than later interactions; open the page once and click through all sections before presenting. See `docs/DEMO_RUNBOOK.md`.
+Open <http://127.0.0.1:8523>. **Appearance** defaults to Dark; Light preserves the same selected scenario and incident. Warm up Plotly by opening the app and clicking through the sections before presenting. See the [Windows runbook](docs/DEMO_RUNBOOK.md).
 
 ## 10. Scenario demonstrations
 
@@ -184,17 +187,15 @@ $env:PYTHONPATH = (Get-Location).Path
 .\.venv\Scripts\python.exe scripts/hedera_command_center_publication.py prepare
 ```
 
-This recomputes and compares canonical material; it does not load credentials, contact a network, publish, or create a local evidence store. The expected status remains `not_published`.
+This compares canonical material locally, without network or store writes. Its `not_published` status describes the dry run only.
 
-If genuine matching evidence becomes available in a local evidence store, verification is read-only:
+Verify the genuine proof and run the in-memory tamper comparison without a local store or credentials:
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/hedera_hcs_demo.py `
-  --store data/hedera/evidence-sprint04.json `
-  verify --incident-id INC-62910CA8065DE496CA113941
+.\.venv\Scripts\python.exe scripts/hedera_jury_demo.py --proof docs/evidence/hedera-command-center-proof.json
 ```
 
-Do **not** run this as a claim for the reference assessment until an independently matching publication exists. Do not reuse the Sprint 02 incident for this query. See `docs/DEMO_RUNBOOK.md` for the offline fallback.
+The release demonstration observed original **MATCH**, tampered **MISMATCH**, and zero new transactions. If the public Mirror Node is unavailable, the local hash comparison remains useful, but fresh live verification is inconclusive. See the [offline fallback](docs/DEMO_RUNBOOK.md#offline-fallback-with-accurate-provenance).
 
 ## 12. Federated simulation demonstration
 
@@ -235,7 +236,7 @@ $env:MONITUS_ALLOW_HCS_WRITE = '0'
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-Observed on the final candidate: `Ran 436 tests`, `OK (skipped=1)` — 435 passed, 0 failures, 0 errors, 1 intentional real-testnet opt-in skip.
+Final release: `Ran 486 tests`, `OK (skipped=1)` — 485 passed, 0 failures, 0 errors, and 1 intentional real-testnet write opt-in skip.
 
 Federated-only command in section 12: `Ran 101 tests`, `OK`.
 
@@ -245,7 +246,7 @@ Every dashboard scenario, federated partition, and evidence demonstration in thi
 
 ## 15. Human-in-the-loop safety
 
-MONITUS surfaces signals for people to assess. The Response Coordination checkboxes are visually simulated only: they are not blockchain multisig, enforceable authorization, clinical instructions, emergency escalation, or recorded decisions. Hedera logging remains planned, not active in the dashboard. The evidence contract is proposed, not ratified.
+MONITUS is a non-clinical hackathon prototype. People review the signals; the simulated Response Coordination checkboxes do not grant authorization, issue clinical instructions, record decisions, or dispatch emergency resources. Hedera verifies evidence integrity and timestamp, not clinical correctness.
 
 ## 16. Privacy limitations
 
@@ -255,12 +256,12 @@ The FL path exchanges model parameters only in-process, but ordinary FedAvg is *
 
 - No real hospital integration or production deployment.
 - No clinical validation or medical advice.
-- The canonical `2024-03-18` assessment is not published; publication requires separate authorization and joint ratification.
+- The bundled March 18 reference is anchored on testnet only. Fresh authentication depends on access to the public Mirror Node.
 - No federated dashboard page; federation stays opt-in and isolated.
 - The FL report scripts write fixed `reports/` paths.
 - The first Plotly render can be slower than subsequent renders; use the warm-up in the runbook.
 - Licensing and asset-ownership decisions are still required; no license is asserted here.
-- Future work includes formal privacy mechanisms, transport boundaries, clinical evaluation, and ratified evidence workflows.
+- Future work includes formal privacy mechanisms, transport boundaries, and clinical evaluation.
 
 ## 18. Documentation
 
@@ -268,7 +269,7 @@ The FL path exchanges model parameters only in-process, but ordinary FedAvg is *
 - `docs/FEDERATED_SIMULATION.md` — FL architecture and verified report values.
 - `docs/ML_REVIEW_NOTES.md` — detector review.
 - `docs/PROJECT_PLAN.md` — implementation history.
-- `docs/HEDERA_EVIDENCE_CONTRACT.md` — proposed evidence contract.
+- `docs/HEDERA_EVIDENCE_CONTRACT.md` — jointly ratified evidence contract.
 - `docs/HEDERA_EVIDENCE_CONTRACT_V1.md` — public evidence record schema.
 - `docs/HEDERA_HCS_INTEGRATION.md` — Hedera setup, verification, and limitations.
 - `LEARNED.md` — chronological development journal.
