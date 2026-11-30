@@ -56,6 +56,9 @@ build/
 out/
 *.tsbuildinfo
 
+# Local Hedera evidence persistence (generated at runtime)
+/data/hedera/
+
 # Misc
 .DS_Store
 Thumbs.db

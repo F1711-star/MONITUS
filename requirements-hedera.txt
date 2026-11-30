@@ -1,0 +1,4 @@
+# Real Hedera testnet adapter only.
+# Offline mode and automated tests do not require this dependency.
+# Authoritative Python SDK: https://github.com/hiero-ledger/hiero-sdk-python
+hiero-sdk-python==0.3.0

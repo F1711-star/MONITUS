@@ -1,0 +1,102 @@
+{
+  "schema_version": "monitus.hedera.testnet.proof.v1",
+  "network": "testnet",
+  "status": "verified",
+  "data_classification": "synthetic_non_identifying",
+  "captured_date": "2026-11-29",
+  "topic": {
+    "topic_id": "0.0.11662667",
+    "memo": "MONITUS HCS incident evidence anchors (testnet)",
+    "created_timestamp": "1795960590.589363104",
+    "creation_transaction_id": "0.0.10621505@1795960582.228306293",
+    "deleted": false,
+    "admin_key_present": true,
+    "submit_key_present": true,
+    "publisher_scope": "operator key is both admin and submit key; the topic is not restricted to a separate publisher key"
+  },
+  "account_check": {
+    "account_id": "0.0.10621505",
+    "balance_hbars": 999.41584995,
+    "balance_source": "mirror_node_rest_api",
+    "sdk_query_note": "SDK CryptoGetAccountBalanceQuery returned BUSY (12); the documented read-only Mirror Node account endpoint was used as fallback",
+    "writes_executed": false
+  },
+  "evidence": {
+    "incident_id": "SYN-INC-2026-11-29-REGIONAL-001",
+    "evidence_version": 1,
+    "source": "hedera_testnet",
+    "verification_status": "verified",
+    "transaction_id": "0.0.10621505@1795960683.205219030",
+    "mirror_transaction_id": "0.0.10621505-1795960683-205219030",
+    "topic_id": "0.0.11662667",
+    "sequence_number": 1,
+    "consensus_timestamp": "1795960689.289430104",
+    "payload_hash": "814052a9744f80e7ad848d613c476d6a505b24be55c1623dc2c2aff88c312611",
+    "envelope_sha256": "409ce8a5f1f3f130778aa89db998d4fd900d19c96cd7ba2b88384016aee46d23",
+    "submitted_bytes_sha256": "409ce8a5f1f3f130778aa89db998d4fd900d19c96cd7ba2b88384016aee46d23",
+    "retrieved_bytes_sha256": "409ce8a5f1f3f130778aa89db998d4fd900d19c96cd7ba2b88384016aee46d23",
+    "canonical_payload": {
+      "schema_version": "monitus.incident.v1",
+      "incident_id": "SYN-INC-2026-11-29-REGIONAL-001",
+      "incident_date": "2026-11-29",
+      "scenario": "regional_outbreak",
+      "signal_status": "REGIONAL_SIGNAL_REQUIRES_REVIEW",
+      "supporting_hospitals": [
+        "SYN-HOSP-SOUSSE-002",
+        "SYN-HOSP-TUNIS-001"
+      ],
+      "upstream_evidence_hash": "synthetic-opaque-upstream-value-v1"
+    },
+    "hcs_envelope": {
+      "schema_version": "monitus.hcs.evidence.v1",
+      "incident_id": "SYN-INC-2026-11-29-REGIONAL-001",
+      "hash_algorithm": "sha-256",
+      "payload_hash": "814052a9744f80e7ad848d613c476d6a505b24be55c1623dc2c2aff88c312611"
+    }
+  },
+  "independent_verification": {
+    "method": "Hedera Mirror Node REST API, fresh process, no new HCS transaction",
+    "transaction_lookup": {
+      "found": true,
+      "result": "SUCCESS",
+      "name": "CONSENSUSSUBMITMESSAGE",
+      "consensus_timestamp": "1795960689.289430104",
+      "topic_id": "0.0.11662667"
+    },
+    "timestamp_message_correlation": {
+      "found": true,
+      "topic_id": "0.0.11662667",
+      "consensus_timestamp": "1795960689.289430104",
+      "sequence_number": 1,
+      "retrieved_bytes_match_local_envelope": true
+    },
+    "receipt_recovery": {
+      "performed": true,
+      "new_transaction_generated": false,
+      "status": "verified"
+    },
+    "fresh_process_reverification": {
+      "performed": true,
+      "status": "verified"
+    },
+    "tamper_demo": {
+      "tampered_signal_status": "NORMAL",
+      "tampered_payload_hash": "d589d48af951f3e95a7f6871b7cf36a496eee5b5d2fd0b55abdca7fe01bbfd27",
+      "matches_anchored_hash": false,
+      "published": false
+    },
+    "verified_urls_checked_http_200": [
+      "https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11662667",
+      "https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.10621505-1795960683-205219030",
+      "https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11662667/messages/1",
+      "https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11662667/messages?timestamp=1795960689.289430104"
+    ]
+  },
+  "scope_limits": [
+    "Hedera testnet only; no mainnet or previewnet transaction was created.",
+    "Exactly one synthetic HCS message was submitted to the dedicated topic.",
+    "HCS proves integrity, ordering and timestamp of the anchored hash; it does not prove medical accuracy or clinical authority.",
+    "Only anchored fields are covered by payload_hash; other assessment fields remain unanchored and are disclosed by the normalization adapter.",
+    "HashScan links were not included because direct HTTP checks returned 404 for the candidate URLs; only verified Mirror Node API URLs are listed."
+  ]
+}

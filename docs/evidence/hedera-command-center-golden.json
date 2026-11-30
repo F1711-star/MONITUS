@@ -1,0 +1,36 @@
+{
+  "schema_version": "monitus.command-center.golden.v1",
+  "status": "not_published",
+  "source": "synthetic_non_identifying",
+  "derived_from": {
+    "scenario": "regional_outbreak",
+    "assessment_date": "2024-03-18",
+    "upstream_commit": "832d02b3ddd5dd9fb53b89b81130a8cafe7738b1",
+    "reference_assessment_file": "data/synthetic/hedera_command_center_assessment.json"
+  },
+  "scenario": "regional_outbreak",
+  "expected_incident_id": "INC-62910CA8065DE496CA113941",
+  "expected_canonical_schema_version": "monitus.incident.v2",
+  "expected_canonical_json": "{\"schema_version\":\"monitus.incident.v2\",\"incident_id\":\"INC-62910CA8065DE496CA113941\",\"incident_date\":\"2024-03-18\",\"scenario\":\"regional_outbreak\",\"signal_status\":\"REGIONAL_SIGNAL_REQUIRES_REVIEW\",\"supporting_hospitals\":[\"HOSP_SOU\",\"HOSP_TUN\"],\"num_supporting_sites\":2,\"explanation\":\"Regional signal involving 2 hospitals on 2024-03-18, with persistence: 2 regional-signal days in trailing 3-day window. Requires review. NOT a confirmed outbreak.\",\"evidence_dates\":[\"2024-03-17\",\"2024-03-18\"],\"checks_passed\":[\"no_duplicates\",\"no_duplicates\",\"persistence_check\"],\"checks_failed\":[],\"data_quality_warnings\":[],\"upstream_evidence_hash\":null}",
+  "expected_payload_hash": "5ec620d017e42d3f39e7b2e64740ec8dd8b15480b723f4a1d848710476a66617",
+  "expected_envelope": {
+    "schema_version": "monitus.hcs.evidence.v2",
+    "incident_schema_version": "monitus.incident.v2",
+    "incident_id": "INC-62910CA8065DE496CA113941",
+    "hash_algorithm": "sha-256",
+    "payload_hash": "5ec620d017e42d3f39e7b2e64740ec8dd8b15480b723f4a1d848710476a66617"
+  },
+  "expected_envelope_json": "{\"schema_version\":\"monitus.hcs.evidence.v2\",\"incident_schema_version\":\"monitus.incident.v2\",\"incident_id\":\"INC-62910CA8065DE496CA113941\",\"hash_algorithm\":\"sha-256\",\"payload_hash\":\"5ec620d017e42d3f39e7b2e64740ec8dd8b15480b723f4a1d848710476a66617\"}",
+  "expected_envelope_sha256": "69901a966aceb8746703c51bff47b67671206ef3371db03742fe1b80f757e2bf",
+  "publication": {
+    "network": "testnet",
+    "topic_id": null,
+    "transaction_id": null,
+    "message_published": false
+  },
+  "limits": [
+    "No HCS message was published by Sprint 04.",
+    "HCS integrity does not prove clinical accuracy or outbreak confirmation.",
+    "A future real publication requires separate explicit authorization."
+  ]
+}

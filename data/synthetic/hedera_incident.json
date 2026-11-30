@@ -1,0 +1,11 @@
+{
+  "incident_id": "SYN-INC-2026-11-29-REGIONAL-001",
+  "incident_date": "2026-11-29",
+  "scenario": "regional_outbreak",
+  "signal_status": "REGIONAL_SIGNAL_REQUIRES_REVIEW",
+  "supporting_hospitals": [
+    "SYN-HOSP-SOUSSE-002",
+    "SYN-HOSP-TUNIS-001"
+  ],
+  "evidence_hash": "synthetic-opaque-upstream-value-v1"
+}
