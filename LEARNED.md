@@ -49,11 +49,8 @@ N/A
 
 ## Étape 15 : Détecteur challenger EWMA indépendant (Step 3.1) (2026-10-24)
 
-### 1) Date et numéro d'étape
-- Date : 2026-10-24
 - Étape n°15
 
-### 2) Ce que nous avons fait et quels fichiers ont changé
 - Création de `ai_service/ewma_detector.py` (bibliothèque standard Python uniquement).
 - Création de `tests/test_ewma_detector.py` (16 tests).
 - Exécution du CLI EWMA sur les 3 CSV synthétiques.
@@ -62,10 +59,8 @@ N/A
 - Mise à jour de `LEARNED.md` (ceci).
 - Aucun fichier existant de détection, dataset, API ou dashboard modifié.
 
-### 3) Pourquoi nous devions le faire
 Notre détecteur actuel utilise médiane + MAD. Pour éviter de dépendre d'une seule méthode, il faut une **deuxième méthode indépendante**. EWMA (Exponentially Weighted Moving Average = moyenne mobile à pondération exponentielle) est une méthode classique de surveillance qui donne plus de poids aux jours récents. Le but de cette étape n'est PAS de dire laquelle est meilleure (ce sera Step 3.2), mais de produire des résultats EWMA propres, séparés et reproductibles.
 
-### 4) Comment ça fonctionne, expliqué simplement
 - **Alpha (α)** : facteur de lissage, par défaut `0.2`. Chaque jour, la nouvelle moyenne attendue = `α × valeur_du_jour + (1-α) × ancienne_moyenne`. Avec α=0.2, le jour actuel compte pour 20 % et l'historique pour 80 %.
 - **Exemple concret** : si la moyenne attendue est 10 et qu'on observe 20, la moyenne devient `0.2×20 + 0.8×10 = 12`. Le lendemain, on observe 30 : on la compare d'abord à 12 (donc avant mise à jour), puis la moyenne devient `0.2×30 + 0.8×12 = 15.6`.
 - **Initialisation** : les 21 premiers jours servent uniquement à calculer la moyenne de départ. Aucune alerte n'est émise avant le 22e jour (21 jours d'historique + 1 jour à noter).
@@ -74,48 +69,36 @@ Notre détecteur actuel utilise médiane + MAD. Pour éviter de dépendre d'une 
 - **Variabilité nulle ou quasi nulle** : si l'échelle tombe sous `min_scale` (1.0 par défaut), on la bloque à 1.0. Cela évite une division par zéro et un score infini quand tous les comptages sont identiques. Le champ `scale_fallback_used` indique quand ce garde-fou est utilisé.
 - **Sens unique** : seules les hausses anormales sont signalées (`score > threshold`, défaut 3.0). Une forte baisse n'est pas une alerte. Le seuil est statistique et **non validé cliniquement**.
 
-### 5) Nouveaux concepts appris
 - **EWMA** : moyenne qui oublie progressivement le passé lointain et réagit plus vite aux changements récents.
 - **Détecteur challenger** : deuxième méthode indépendante pour comparer plus tard, sans mélanger les scores.
 - **Causalité** : utiliser uniquement le passé pour prédire le présent ; ne jamais regarder le futur.
 - **Échelle robuste** : estimer la variabilité à partir des écarts absolus, avec un plancher pour les séries plates.
 - **Un seul côté** : une surveillance épidémique s'intéresse aux augmentations, pas aux baisses.
 
-### 6) Erreurs rencontrées et causes réelles
 - **Erreur 1** : Dans ma première version, l'échelle était déjà convertie en équivalent écart-type puis reconvertie à chaque mise à jour avec `1.2533` (double conversion).
 - **Erreur 2** : Imports inutilisés et ligne de test sans effet.
 
-### 7) Comment nous les avons corrigées et pourquoi
 - L'échelle reste en unités écart absolu moyen et n'est convertie qu'au moment du score. Mise à jour avec la bonne unité.
 - Nettoyage des imports/lignes inutiles.
 
-### 8) Tests effectués, résultats réels, ce qui reste non vérifié
 - **CLI EWMA** (seuil 3.0, α=0.2) : normal 0/0/0 ; regional_outbreak Tunis 1 (17/03/2024), Sousse 1 (17/03/2024), Sfax 0 ; reporting_error Tunis 1 (28/02/2024).
 - **Tests EWMA** : 16/16 OK. **Tous les tests** : 67/67 OK.
 - **Limitation** : EWMA ne signale que le début de la hausse dans regional_outbreak car il s'adapte rapidement (comportement attendu). Comparaison avec médiane/MAD à venir Step 3.2.
 
-### 9) Ce qu'il reste à faire
 Step 3.2 : comparer les deux détecteurs sans les modifier. Ne pas installer de paquets, ne pas committer/pousser.
 
 ## Étape 16 : Comparaison rigoureuse Median/MAD vs EWMA (Step 3.2) (2026-10-24)
 
-### 1) Date et numéro d'étape
-- Date : 2026-10-24
 - Étape n°16
 
-### 2) Ce que nous avons fait et quels fichiers ont changé
 - Création de `ai_service/detector_benchmark.py` (bibliothèque standard uniquement).
 - Création de `tests/test_detector_benchmark.py` (12 tests).
 - Création de `reports/` et `reports/detector_benchmark.json`.
 - Exécution du benchmark CLI.
-- Exécution de tous les tests (anciens + nouveaux).
-- Mise à jour de `LEARNED.md` (ceci).
 - Aucun fichier de détection existant, données synthétiques, API ou dashboard modifié.
 
-### 3) Pourquoi nous devions le faire
 Comparer objectivement les deux détecteurs sans les trafiquer, avec une vérité terrain dérivée directement du générateur (scripts/generate_hospital_data.py), pas avec les prédictions d'un détecteur.
 
-### 4) Comment ça fonctionne, expliqué simplement
 **Vocabulaire débutant** :
 - **TP (vrai positif)** : alarme signalée ET c'est bien un jour étiqueté comme événement. Juste.
 - **FP (faux positif)** : alarme signalée MAIS ce n'est pas un événement étiqueté. Faux signal.
@@ -133,22 +116,18 @@ Comparer objectivement les deux détecteurs sans les trafiquer, avec une vérit�
 
 **Règles** : jours avec contexte historique valide uniquement (période d'échauffement exclue). Réutilisation des fonctions existantes, pas de modification/tuning des détecteurs.
 
-### 5) Nouveaux concepts appris
 - **Matrice de confusion** : voir clairement les erreurs
 - **Compromis précision/rappel** : il y a souvent un équilibre
 - **Vérité terrain indépendante** : doit venir de la source de construction
 - **Warm-up** : exclure pour une évaluation équitable
 - **Gérer dénominateur zéro** : mieux vaut dire N/A que donner un faux chiffre
 
-### 6) Erreurs rencontrées et causes réelles
 - Erreur de calcul de l'offset du spike → corrigé en reproduisant exactement le code du générateur.
 - Division par zéro potentielle → ajout de gestion explicite avec None/N/A.
 - Confusion "tout le dataset" vs "14 derniers jours" → corrigé en labelant uniquement les jours de l'événement.
 
-### 7) Comment nous les avons corrigées et pourquoi
 Relecture du générateur, reproduction déterministe, gestion explicite des cas indéfinis avec documentation.
 
-### 8) Tests effectués, résultats réels, ce qui reste non vérifié
 **Résultats réels** :
 - **normal** : tous TN, pas de faux positifs.
 - **regional_outbreak** (onset 2024-03-17, 14 jours, TUN/SOU) :
@@ -160,7 +139,6 @@ Relecture du générateur, reproduction déterministe, gestion explicite des cas
 
 **Limitations** : uniquement données synthétiques, pas de revendication clinique/réelle, warm-up exclu, détecteurs non optimisés, comparaison sensible aux paramètres/au type d'événement.
 
-### 9) Ce qu'il reste à faire
 Aucun changement aux détecteurs. Benchmark terminé. Respecter les règles.
 
 ## 29 novembre 2026 - Récupération sur nouvel ordinateur et environnement de développement
@@ -370,15 +348,12 @@ evidence = service.get_evidence_dict("SYN-INC-2026-11-29-REGIONAL-001")
 - Exécuter la démo B, puis la vérification C, et seulement alors rapporter `VERIFIED ON HEDERA TESTNET`.
 - Ne pas faire de push, PR, merge, modification du dashboard ni écriture blockchain sans autorisation supplémentaire.
 
----
 
 ## 2026-11-29 — Sprint HEDERA HCS 02 : exécution testnet réelle et preuve vérifiée
 
-### 1) Date et numéro d'étape
 - Date : 2026-11-29
 - Étape : Sprint HCS 02, après le Sprint 01 implémenté sans écriture réseau.
 
-### 2) Ce que nous avons fait et quels fichiers ont changé
 - Travail dans le worktree `feature/hedera-hcs`, branche vérifiée avant modification, sans toucher `master`, `main`, `feature/command-center`, `demo/dashboard.py` ni la PR #2.
 - Ajout de `hedera_hcs/normalize.py` pour mapper les évaluations MONITUS réelles sans inventer d'identité.
 - Renforcement de `hedera_hcs/service.py` : autorisation avant persistance, récupération par identifiant de transaction, priorité des enregistrements réels sur les simulations.
@@ -392,10 +367,8 @@ evidence = service.get_evidence_dict("SYN-INC-2026-11-29-REGIONAL-001")
 - Mise à jour de `.env.example`, `docs/HEDERA_HCS_INTEGRATION.md` et création de `docs/evidence/hedera-testnet-proof.json`.
 - Ajout de ce journal. Aucun secret, aucune clé privée et aucune donnée patient réelle n'a été écrite dans ces fichiers.
 
-### 3) Pourquoi nous devions le faire
 Le Sprint 01 prouvait seulement le fonctionnement hors ligne. Il fallait vérifier le SDK réel, préserver un état récupérable si une transaction devenait incertaine, exécuter une seule écriture testnet autorisée avec des données synthétiques, puis fournir une preuve publique indépendamment vérifiable sans exposer la clé ni inventer de résultat.
 
-### 4) Comment ça fonctionne, expliqué simplement
 - `normalize_assessment` copie seulement `date`, `status` et `supporting_hospitals` depuis une évaluation. Les champs `incident_id`, `scenario` et l'éventuel digest amont doivent être fournis par l'appelant. Les autres champs sont listés dans `unanchored_fields` : ils existent mais ne sont pas couverts par le hash HCS.
 - L'autorisation est vérifiée avant toute écriture dans le store. Sans `--allow-submit` ou `--allow-topic-create`, aucun client SDK n'est créé et aucun appel réseau n'est fait.
 - Dès que l'identifiant de transaction est connu, le service enregistre `submitted_bytes_sha256`, l'empreinte des octets exacts envoyés. Si l'exécution échoue après cette étape, l'état reste `submitted` avec la note « ne pas resubmettre automatiquement ».
@@ -411,14 +384,12 @@ Le Sprint 01 prouvait seulement le fonctionnement hors ligne. Il fallait vérifi
   preuve = service.get_evidence_dict("SYN-INC-2026-11-29-REGIONAL-001")
   ```
 
-### 5) Nouveaux concepts appris
 - Une clé privée hexadécimale de 32 octets peut être Ed25519 ou ECDSA. Le parseur générique du SDK a choisi Ed25519 alors que le compte était ECDSA. Il faut indiquer explicitement `HEDERA_PRIVATE_KEY_TYPE=ecdsa`.
 - Un reçu Hedera n'est pas une vérification indépendante : il donne le statut de la transaction, mais le Mirror Node doit prouver que les octets exacts sont dans le topic.
 - Le format d'identifiant de transaction change entre le SDK (`0.0.10621505@1795960683.205219030`) et le Mirror Node (`0.0.10621505-1795960683-205219030`).
 - `BUSY (12)` est un refus temporaire du service Hedera. Une requête Mirror Node en lecture seule peut confirmer le compte sans écriture.
 - HashScan peut retourner 404 pour une URL pourtant logique ; la preuve publique ne doit contenir que des URLs réellement vérifiées en HTTP 200.
 
-### 6) Erreurs rencontrées et causes réelles
 - **Erreur 1** : `CryptoGetAccountBalanceQuery` a échoué plusieurs fois avec `BUSY (12)`. Cause : service testnet occupé, pas un problème de signature. Correction : repli documenté sur l'API Mirror Node en lecture seule.
 - **Erreur 2** : première création de topic avec `INVALID_SIGNATURE (7)`, transaction `0.0.10621505@1795960472.208796501`. Cause réelle : clé ECDSA analysée comme Ed25519 par le parseur générique du SDK. Correction : `HEDERA_PRIVATE_KEY_TYPE=ecdsa` et appel à `from_string_ecdsa`.
 - **Erreur 3** : la vérification réelle échouait avec « Retrieved HCS bytes differ from the locally recorded submitted bytes ». Cause réelle : `persistence.py` écrivait le JSON avec `sort_keys=True`, ce qui changeait l'ordre des clés de l'envelope après rechargement. Correction : ne plus trier les clés.
@@ -426,7 +397,6 @@ Le Sprint 01 prouvait seulement le fonctionnement hors ligne. Il fallait vérifi
 - **Erreur 5** : la commande `submit` avec le store par défaut a échoué avec « Offline evidence cannot contain submission metadata ». Cause réelle : le store ignoré `data/hedera/evidence.json` contenait encore les preuves fictives du Sprint 01 avec un ancien digest. Correction : utiliser un store séparé `data/hedera/evidence-sprint02.json` et ne pas modifier l'ancien.
 - **Erreur 6** : la suite complète dans le `.venv` du worktree a échoué avec `ModuleNotFoundError: No module named 'pandas'`. Cause réelle : cet environnement ne contient volontairement que le SDK Hedera. Aucune dépendance non liée n'a été installée ; la suite a été relancée avec le `.venv` existant du projet, qui contient les dépendances du dashboard.
 
-### 7) Comment nous les avons corrigées et pourquoi
 - Ajout d'un repli Mirror Node pour la vérification de compte, sans écriture.
 - Ajout d'un type de clé explicite validé avant le chargement du SDK, avec test de non-régression.
 - Suppression du tri des clés dans le store, avec test de non-régression.
@@ -462,15 +432,11 @@ Le Sprint 01 prouvait seulement le fonctionnement hors ligne. Il fallait vérifi
 - Commiter puis pousser uniquement la branche `feature/hedera-hcs`, sans force-push, sans PR et sans fusion.
 - Ne jamais relancer `submit` sur le store Sprint 02 : la protection anti-doublon doit bloquer la même preuve. Pour toute vérification future, utiliser `verify` ou `recover` avec `--store data/hedera/evidence-sprint02.json`.
 
----
 
 ## 2026-11-29 — Sprint HEDERA HCS 03 : contrat de preuve exact et portabilité
 
-### 1) Date et numéro d'étape
-- Date : 2026-11-29
 - Étape : Sprint HCS 03, après la preuve testnet réelle du Sprint 02.
 
-### 2) Ce que nous avons fait et quels fichiers ont changé
 - Branche `feature/hedera-hcs` vérifiée avant modification ; `master`, `main`, `feature/command-center`, `demo/dashboard.py` et la PR #2 n'ont pas été modifiés.
 - Branche distante `origin/feature/command-center` inspectée en lecture seule au commit exact `832d02b3ddd5dd9fb53b89b81130a8cafe7738b1` ; aucun checkout de cette branche n'a été fait.
 - Ajout de `hedera_hcs/query.py` : requête typée à quatre champs (`assessment_date`, `scenario`, `incident_id`, `payload_hash`), sans repli faible.
@@ -482,10 +448,8 @@ Le Sprint 01 prouvait seulement le fonctionnement hors ligne. Il fallait vérifi
 - Ajout de `tests/test_hedera_sprint03.py` (32 tests), de `docs/HEDERA_EVIDENCE_CONTRACT_V1.md` (PROPOSED) et mise à jour de `docs/HEDERA_HCS_INTEGRATION.md`.
 - `docs/evidence/hedera-testnet-proof.json` n'a pas été modifié. Ajout de ce journal. Aucun secret ni donnée patient réelle n'a été écrit.
 
-### 3) Pourquoi nous devions le faire
 La preuve Sprint 02 était réelle mais isolée. Il fallait la rendre consultable par un futur consommateur sans inventer d'identité, sans exposer de clé, sans dépendre du store local ignoré et sans attacher un ancien incident synthétique à une évaluation différente du Command Center.
 
-### 4) Comment ça fonctionne, expliqué simplement
 - Une date seule ne suffit pas : deux scénarios peuvent exister le même jour. La requête contient donc toujours la date, le scénario choisi explicitement, l'identifiant d'incident et le hash exact de la version canonique.
 - Quand l'évaluation ne possède pas d'identifiant, `derive_incident_id` mélange seulement les données anonymisées et ancrées : scénario, date, statut, hôpitaux triés et éventuel digest amont. Le résultat est stable après redémarrage ; ce n'est jamais un UUID aléatoire.
 - `monitus.incident.v1` et le hachage canonique n'ont pas changé. Une seule implémentation (`hedera_hcs.canonical`) calcule les octets et empreintes.
@@ -493,22 +457,17 @@ La preuve Sprint 02 était réelle mais isolée. Il fallait la rendre consultabl
 - Les états persistés sont `pending`, `simulated`, `submitted`, `verified`, `mismatch` et `failed`. Les libellés `missing` et `unavailable` appartiennent seulement à l'interface et ne sont jamais enregistrés comme statut.
 - Un enregistrement réel prime sur une simulation plus récente ; toutes les versions restent consultables et un `mismatch` postérieur reste visible.
 - `get_matching_evidence` ne écrit rien, ne charge pas de credentials, ne fait pas de requête réseau et ne retombe jamais sur une correspondance plus faible. Si aucun store local n'est utilisable, la preuve publique validée sert uniquement en cas d'égalité exacte des quatre champs.
-- Exemple utile :
-  ```python
   from hedera_hcs import build_evidence_query, HCSEvidenceService
 
   query = build_evidence_query(assessment, scenario="regional_outbreak")
   record = HCSEvidenceService().get_matching_evidence(query)
-  ```
 
-### 5) Nouveaux concepts appris
 - Une requête par date est ambiguë : le scénario fait partie de l'identité logique, même quand l'évaluation du Command Center ne le porte pas.
 - Une preuve capturée et une re-vérification réseau en direct sont deux affirmations différentes. La preuve publique n'invente pas `verified_at` ; elle n'a qu'une date de capture.
 - Il faut séparer l'enregistrement interne complet de l'objet public exact consommé par un tableau de bord.
 - Un store local corrompu ou obsolète ne doit jamais être réparé silencieusement par une simple lecture.
 - `HashScan` n'a pas fourni d'URL vérifiée ; `explorer_url` reste donc `null`, seules les URLs Mirror Node vérifiées sont exposées.
 
-### 6) Erreurs rencontrées et causes réelles
 - **Erreur 1** : le validateur de preuve refusait initialement `writes_executed=false`. Cause réelle : test booléen inversé. Correction : refuser uniquement `true`.
 - **Erreur 2** : la validation d'URL refusait l'URL Mirror avec `?timestamp=...`. Cause réelle : interdiction trop large des paramètres de requête. Correction : conserver l'hôte HTTPS autorisé et interdire seulement credentials et fragments.
 - **Erreur 3** : la lecture manuelle a échoué à cause de l'ancien store ignoré `data/hedera/evidence.json`, non conforme au contrat actuel. Cause réelle : données de test anciennes, pas la preuve publique. Correction : attraper l'erreur du store en lecture seule, jamais l'écraser, puis utiliser la preuve validée uniquement sur correspondance exacte.
@@ -516,12 +475,10 @@ La preuve Sprint 02 était réelle mais isolée. Il fallait la rendre consultabl
 - **Erreur 5** : suite complète intermédiaire dans le `.venv` du projet : `Ran 235 tests`, `FAILED (errors=1, skipped=1)`. Cause réelle : `mock.patch("hiero_sdk_python.Client", create=True)` essaie d'importer un module absent de cet environnement. Correction : patcher `sys.modules` avec `None` ; aucune dépendance installée.
 - **Erreur 6** : la suite complète a modifié les fins de ligne de trois CSV synthétiques. Cause réelle : écriture de fichiers par des tests existants. Correction : restauration via `git checkout --` et vérification que le contenu était identique.
 
-### 7) Comment nous les avons corrigées et pourquoi
 - Chaque correction a été ajoutée avec un test de non-régression dans `tests/test_hedera_sprint03.py`.
 - La preuve publique est validée avant toute utilisation : hash canonique, enveloppe, octets soumis/reçus, correspondance transaction/topic/timestamp et absence de champs secrets.
 - La lecture exacte ne modifie aucun état ; l'import dans un store reste une opération explicite et protégée contre le remplacement d'une preuve réelle.
 
-### 8) Résultats réels des commandes et tests exécutés
 - Module Sprint 03 avec le `.venv` du worktree : `Ran 41 tests`, `OK` — 41 réussis, 0 échec, 0 erreur, 0 ignoré.
 - Module Sprint 03 avec le `.venv` du projet : `Ran 41 tests`, `OK` — 41 réussis, 0 échec, 0 erreur, 0 ignoré.
 - Suite Hedera combinée avec le `.venv` du worktree : `Ran 106 tests`, `OK (skipped=1)` — 105 réussis, 0 échec, 0 erreur, 1 ignoré volontairement.
@@ -530,14 +487,12 @@ La preuve Sprint 02 était réelle mais isolée. Il fallait la rendre consultabl
 - Preuve publique lue sans `.env` ni store ignoré : `verification_status=verified`, `explorer_url=null`, `verified_at=null`, URL Mirror de transaction exposée.
 - Évaluation réelle `2024-03-18` du scénario `regional_outbreak` : identifiant dérivé `INC-A0F33A2EA29DDEE2167FE988`, payload hash `4ec508725a452768c05a42a52a305141ac05c2e81f4a5a25bf04433edc90277a`, aucune correspondance avec la preuve historique.
 
-### 9) Incertitude et état réel
 - Aucune nouvelle écriture Hedera : aucun topic, message HCS, contrat, mainnet, previewnet, portefeuille ou déploiement.
 - Aucune PR créée ou fusionnée, aucun force-push, aucune modification du dashboard ni des branches protégées.
 - La ré-vérification Mirror en direct a été implémentée et testée avec des réponses simulées ; elle n'a pas été relancée contre le réseau pendant ce sprint.
 - Le contrat partagé reste **PROPOSED** : l'intégration de bout en bout n'est pas terminée tant que l'équipe Command Center n'a pas accepté les changements côté dashboard.
 - La preuve historique est un incident synthétique autonome de 2026. Elle n'est pas une preuve d'une évaluation réelle de 2024 et ne doit pas être réinterprétée.
 
-### 10) Ce qu'il reste à faire
 - Examiner le diff complet et scanner les secrets avant commit.
 - Commiter puis pousser uniquement `feature/hedera-hcs`, sans force-push ni PR.
 - Attendre l'accord technique conjoint avant tout changement `demo/dashboard.py` ou toute publication réelle sur HCS.
@@ -579,15 +534,11 @@ La preuve Sprint 02 était réelle mais isolée. Il fallait la rendre consultabl
 - Les CSV modifiés par la suite complète ont été restaurés. Aucune erreur réseau, aucun secret, aucune donnée patient réelle, aucune écriture Hedera supplémentaire, aucune PR, fusion, force-push ou modification de branche protégée n'a été ajoutée.
 - Le contrat reste **PROPOSED** ; l'intégration de bout en bout n'est pas déclarée terminée.
 
----
 
 ## 2026-11-29 — Sprint HEDERA HCS 04 : couverture v2, identité stable et préparation de publication
 
-### 1) Date et numéro d'étape
-- Date : 2026-11-29
 - Étape : Sprint HCS 04, après le contrat exact du Sprint 03.
 
-### 2) Ce que nous avons fait et quels fichiers ont changé
 - Branche `feature/hedera-hcs` vérifiée avant modification ; elle était synchronisée avec `origin/feature/hedera-hcs` au commit `1b15cfe40f1691d9f2181f19b3ca230197f20fd7`.
 - Aucune modification de `master`, `main`, `feature/command-center`, `demo/dashboard.py`, de la PR #2 ni de `docs/evidence/hedera-testnet-proof.json`.
 - Réécriture de `hedera_hcs/canonical.py` : un seul point d'hachage canonique pour `monitus.incident.v1` (preuve historique inchangée) et `monitus.incident.v2` (évaluation complète à neuf champs).
@@ -597,10 +548,8 @@ La preuve Sprint 02 était réelle mais isolée. Il fallait la rendre consultabl
 - Ajout de `tests/test_hedera_sprint04.py` (33 tests) et mise à jour de `tests/test_hedera_sprint03.py`.
 - Mise à jour de `docs/HEDERA_EVIDENCE_CONTRACT_V1.md` et `docs/HEDERA_HCS_INTEGRATION.md`. Le contrat partagé reste **PROPOSED**.
 
-### 3) Pourquoi nous devions le faire
 Le Sprint 03 permettait une lecture exacte mais n'anchrait que trois champs de l'évaluation. Il fallait couvrir les neuf champs réels du Command Center, rendre l'identité stable quand le contenu change, distinguer clairement une preuve capturée d'une re-vérification live, et préparer une publication future sans jamais la déclencher sans autorisation séparée.
 
-### 4) Comment ça fonctionne, expliqué simplement
 - `canonical.py` choisit le schéma depuis `schema_version`. Une absence de version signifie v1 pour garder les octets historiques. Une version inconnue est refusée. Il n'y a pas de conversion v2 vers v1 pour une évaluation complète.
 - Le payload v2 contient : schéma, identifiant, date, scénario, statut, hôpitaux triés, nombre de sites, explication, dates de preuve, checks réussis/échoués, avertissements et `upstream_evidence_hash` explicite (`null` si absent). Les listes de checks gardent leur ordre ; les hôpitaux sont triés car c'est un ensemble.
 - L'identifiant stable vient seulement du contexte immuable : type d'évaluation, scénario explicite, date canonique et `assessment_id` optionnel. Le statut, les hôpitaux, l'explication et le digest amont sont exclus de l'identité mais sont bien ancrés dans le hash. Exemple : `INC-62910CA8065DE496CA113941` pour l'évaluation synthétique `2024-03-18` / `regional_outbreak`.
@@ -609,17 +558,14 @@ Le Sprint 03 permettait une lecture exacte mais n'anchrait que trois champs de l
 - Le fichier doré contient les valeurs attendues et reste `not_published`. La commande `prepare` recalcule tout et refuse toute différence. Elle ne crée pas de store, ne lit pas de clé et ne publie rien. Exemple :
   ```bash
   PYTHONPATH="$PWD" .venv/bin/python scripts/hedera_command_center_publication.py prepare
-  ```
 - La publication réelle nécessite une autorisation distincte et explicite. Un reçu `submitted` n'est pas une vérification indépendante.
 
-### 5) Nouveaux concepts appris
 - Une identité logique stable ne doit pas changer quand une preuve est corrigée ; sinon la même évaluation paraît être deux incidents différents.
 - Un `assessment_id` est un discriminateur fourni par la source. Le module ne doit jamais inventer d'UUID pour séparer deux évaluations du même jour.
 - `upstream_evidence_hash` peut être ancré sans faire partie de l'identité : c'est une donnée mutable capable de changer le hash sans changer l'incident logique.
 - La provenance évite de confondre « vérifié autrefois », « vérifié maintenant », « importé », « préparé hors ligne » et « échec temporaire ».
 - Un fichier doré avec empreintes attendues permet de détecter toute dérive du format canonique avant une publication autorisée.
 
-### 6) Erreurs rencontrées et causes réelles
 - **Erreur 1** : `NameError: name 'scenario' is not defined` dans la construction v2. Cause réelle : variable locale omise. Correction : utiliser explicitement le scénario validé.
 - **Erreur 2** : les anciennes évaluations minimales du Sprint 02 échouaient quand on exigeait les neuf champs. Cause réelle : application de v2 à un ancêtre incomplet. Correction : chemin v1 réservé aux évaluations incomplètes, jamais repli depuis une évaluation complète.
 - **Erreur 3** : `ImportError: cannot import name 'DEFAULT_PROOF_PATH' from 'hedera_hcs'`. Cause réelle : constante définie dans `hedera_hcs.portable`, pas exportée à la racine. Correction : importer depuis `hedera_hcs.portable`.
@@ -629,10 +575,8 @@ Le Sprint 03 permettait une lecture exacte mais n'anchrait que trois champs de l
 - **Erreur 7** : la suite complète dans le `.venv` du worktree a affiché 1 échec, `ModuleNotFoundError: No module named 'pandas'`. Cause réelle : cet environnement contient seulement le SDK Hedera. Correction : aucun paquet installé ; suite relancée avec le `.venv` du projet qui possède les dépendances du dashboard.
 - Aucune erreur réseau n'a été rencontrée pendant la re-vérification live autorisée en lecture seule.
 
-### 7) Comment nous les avons corrigées et pourquoi
 Chaque correction a été couverte par un test de non-régression dans `tests/test_hedera_sprint03.py` ou `tests/test_hedera_sprint04.py`. Les tests vérifient notamment l'ordre exact des champs v2, les hash attendus, l'absence de repli faible, les deux extensions publiques, les six provenances, le refus de publication sans autorisation et la détection d'une falsification du fichier doré.
 
-### 8) Résultats réels des commandes et tests exécutés
 - Avant implémentation : suite Hedera combinée `Ran 106 tests`, `OK (skipped=1)` ; suite complète `Ran 244 tests`, `OK (skipped=1)`.
 - Module Sprint 04 : `Ran 33 tests`, `OK` — 33 réussis, 0 échec, 0 erreur, 0 ignoré.
 - Suite Hedera combinée après changements : `Ran 139 tests`, `OK (skipped=1)` — 138 réussis, 0 échec, 0 erreur, 1 ignoré volontairement.
@@ -642,7 +586,6 @@ Chaque correction a été couverte par un test de non-régression dans `tests/te
 - Re-vérification live réelle de la preuve historique inchangée : `status="verified"`, `verified=true`, `verified_at="2026-11-29T17:00:41Z"`, topic `0.0.11662667`, séquence `1`, timestamp `1795960689.289430104`, provenance `live_reverification`.
 - Preuve historique conservée : payload SHA-256 `814052a9744f80e7ad848d613c476d6a505b24be55c1623dc2c2aff88c312611` et envelope SHA-256 `409ce8a5f1f3f130778aa89db998d4fd900d19c96cd7ba2b88384016aee46d23`.
 
-### 9) Incertitude et état réel
 - Aucune nouvelle écriture Hedera : aucun topic, message HCS, contrat, portefeuille, mainnet, previewnet ou déploiement. Aucune clé ni credential n'a été ajoutée aux fichiers suivis.
 - Aucune donnée patient réelle n'a été utilisée ; la fixture est entièrement synthétique et non identifiante.
 - Aucune PR créée ou fusionnée, aucune modification de branche protégée, aucun force-push et aucune modification du dashboard.
@@ -650,7 +593,6 @@ Chaque correction a été couverte par un test de non-régression dans `tests/te
 - Le contrat partagé reste **PROPOSED**. L'intégration de bout en bout n'est pas déclarée terminée.
 - Incertitude restante : la publication v2 réelle n'a pas été exécutée. Elle demande une autorisation explicite, des credentials configurés, une vérification Mirror séparée après publication et l'acceptation du contrat par l'équipe Command Center.
 
-### 10) Ce qu'il reste à faire
 - Examiner le diff complet, vérifier l'absence de secrets et de branches protégées modifiées.
 - Commiter puis pousser uniquement `feature/hedera-hcs`, sans force-push, PR ni fusion.
 - Attendre l'autorisation séparée avant d'exécuter la commande `publish --allow-testnet-publish`.
@@ -757,3 +699,324 @@ Center, puis vérifier sans écrire sur Hedera ni publier quoi que ce soit.
 - GitHub a affiché une suggestion de PR, mais aucune PR n'a été créée. Aucun
   force-push, aucun changement de `master`, de `feature/command-center`, de
   `feature/hedera-hcs` ni de la branche fédérée exclue.
+
+## Étape 17 : Step 3.4 micro-step 1 - Modèle LogReg NumPy compatible FedAvg (2026-10-27)
+
+- Date : 2026-10-27
+- Étape n°17
+
+- Création de `ai_service/fl_model.py` (modèle `BinaryLogisticRegression` en NumPy pur)
+- Création de `tests/test_fl_model.py` (15 tests focalisés)
+- Mise à jour de `LEARNED.md` (ceci)
+- Aucun fichier existant du Step 3.3 modifié (`ai_service/ml_detector.py`, artifacts, `reports/ml_evaluation.json`)
+- Aucun ajout de partitionnement/client/serveur/FedAvg/CLI
+
+Préparer un socle minimal et agrégable pour la simulation fédérée. Un objet `sklearn.LogisticRegression` déjà ajusté n'est pas directement moyennable de façon triviale ; il faut des paramètres explicites (`coef_`, `intercept_`) pour un FedAvg pondéré plus tard.
+
+- **Modèle linéaire explicite** : entrée 18 dimensions, vecteur de poids et biais distincts. Paramètres accessibles via `get_params()`/`set_params()` avec copies et vérification des formes.
+- **Sigmoïde stable** : clipping de `z` dans `[-500,500]` avant `exp` pour éviter débordements.
+- **Entropie croisée binaire stable** : clipping des probabilités avec epsilon avant log.
+- **Descente de gradient** : `fit(X,y)` met à jour les paramètres actuels par itérations documentées (`learning_rate`, `max_iter`). Support `class_weight='balanced'` (pondération par classe). Pour FedAvg, un client doit appeler `set_params(global_params)` avant chaque round local.
+- **Prédictions** : `predict_proba` / `predict` avec seuil configurable.
+- **Validations** : entrées vides, valeurs non-finies, labels invalides (seulement 0/1), dimensions incompatibles avec 18 features.
+
+- **Paramètres agrégables** : séparer modèle et paramètres numériques pour permettre une moyenne pondérée.
+- **Stabilité numérique** : clipping/logits extrêmes pour sigmoïde et BCE.
+- **Déterminisme** : initialisation avec `random_state` pour reproductibilité.
+
+
+
+**Tests focalisés `tests.test_fl_model`** : **15/15 OK** (`Ran 15 tests in 0.059s`)
+- Couverture : initialisation, stabilité sigmoïde, formes `predict_proba/predict` (1D/2D), apprentissage (baisse de loss), déterminisme, copies dans `get/set_params` + vérification formes, validations (vides/non-finis/labels/dimensions), stabilité numérique, BCE stable.
+
+**Suite complète** : **153/153 OK** (`Ran 153 tests in 3.479s`) - inclut les 15 nouveaux tests.
+
+**Ce qui reste non vérifié** : partitionnement par hôpital, clients/serveur, agrégation FedAvg pondérée, CLI, comparaison baseline vs fédéré, stratégie de transformation sans scaler global sur données privées.
+
+Micro-step 2 : partitionnement, clients, serveur, FedAvg pondéré selon le plan approuvé, avec avertissement explicite "Ordinary FedAvg provides no formal privacy guarantee, secure aggregation, or differential privacy".
+
+**Limites connues** :
+- Uniquement le modèle (pas de logique fédérée)
+- `fit()` démarre depuis les paramètres actuels (nécessite `set_params(global_params)` avant chaque round local pour FedAvg)
+- Pas de transformation fixe partagée encore définie (sera abordée séparément selon ajustements)
+- Confidentiel/simulation uniquement, aucune garantie formelle de confidentialité
+
+
+## Étape 18 : Step 3.4 micro-step 2 - Partitionnement par hôpital pour simulation fédérée (2026-10-27)
+
+- Étape n°18
+
+- Création de `ai_service/fl_utils.py` (partitionnement déterministe par hôpital)
+- Création de `tests/test_fl_partitioning.py` (12 tests focalisés)
+- Aucun fichier Step 3.3 modifié (ml_detector, models, rapport ml_evaluation)
+- Aucun client/serveur/agrégation/CLI/baseline centralisé implémenté
+
+Créer une couche de partitionnement testable pour simuler un apprentissage fédéré à travers trois hôpitaux fictifs (Tunis, Sousse, Sfax), sans mélanger les données brutes entre hôpitaux ni entre simulations.
+
+- **Isolation par hôpital** : chaque partition contient uniquement les données de son `hospital_id`. Pas de fusion de données brutes entre hôpitaux dans ce module.
+- **Réutilisation Step 3.3** : mêmes 18 features causales via `ai_service.ml_features.build_causal_features`, même fenêtre de 21 observations (réchauffement), mêmes sémantiques de labels.
+- **Séparation stricte par simulation** : split train/val/test par simulations entières avec graines/seeds disjoints. Historiques réinitialisés par simulation/hôpital, pas de fuite temporelle ou entre simulations.
+- **Provenance** : métadonnées `sim_id`, `sim_seed`, `hospital_id`, `date`, `scenario`, `split`, `is_reporting_error` pour auditabilité.
+- **Labels** : `reporting_error` traité comme négatif (0) comme dans Step 3.3.
+- **Pas de scaler global sur données privées** : aucun ajustement de scaler sur données agrégées hospitalières. Constantes fixes documentées (`FIXED_TRANSFORMATION_CONSTANTS`) sans ajustement sur test.
+- **Validation** : dimensions features (18), valeurs finies, alignement X/y/meta, identifiants manquants/dupliqués, partitions vides justifiées.
+
+- **Partitionnement fédéré simulé** : chaque client garde ses propres données localement.
+- **Auditabilité** : métadonnées de provenance essentielles pour détecter les fuites.
+- **Pas de pooling** : séparation claire entre "partitionnement local" et "benchmark centralisé" (ce dernier serait dans un contexte séparé si ajouté plus tard).
+
+
+
+**Tests focalisés `tests.test_fl_partitioning`** : **12/12 OK** (`Ran 12 tests in 2.057s`)
+- Isolation simulations, disjonction splits, isolation par hôpital, alignement features (18), provenance, labels reporting_error négatifs, déterminisme, alignement échantillons, warmup 21 obs, validation entrées.
+
+**Suite complète** : **165/165 OK** (`Ran 165 tests in 5.163s`) - 12 nouveaux tests ajoutés.
+
+**Comptes par partition (réels)** :
+- Train: HOSP_TUN 560 (56 pos/504 neg), HOSP_SOU 560 (56 pos/504 neg), HOSP_SFX 560 (0 pos/560 neg). Sims: 1001-1008
+- Val: HOSP_TUN 350 (14/336), HOSP_SOU 350 (14/336), HOSP_SFX 350 (0/350). Sims: 2001-2005
+- Test: HOSP_TUN 420 (28/392), HOSP_SOU 420 (28/392), HOSP_SFX 420 (0/420). Sims: 3001-3006
+
+**Ce qui reste non vérifié** : clients/serveur fédérés, agrégation FedAvg, CLI d'entraînement, baseline centralisé, normalisation partagée.
+
+Micro-step 3 (si approuvé) : clients/serveur, agrégation pondérée par nombre d'échantillons, sans échange de données brutes.
+
+- **Simulation uniquement** : aucun garantie formelle de confidentialité (pas de secure aggregation, pas de differential privacy)
+- Pas de scaler global ajusté sur données privées (transformation fixe documentée si nécessaire plus tard)
+- Pas d'accès central aux données brutes hospitalières dans ce module
+
+
+## Étape 19 : Step 3.4 micro-step 3 - Clients fédérés locaux (2026-10-27)
+
+- Étape n°19
+
+- Création de `ai_service/fl_client.py` (`LocalFederatedClient`)
+- Création de `tests/test_fl_client.py` (13 tests focalisés)
+- Aucun serveur d'agrégation, baseline centralisé, CLI, intégration dashboard/API
+- Aucun fichier Step 3.3 modifié
+
+Ajouter des clients locaux simulés, chacun lié à un hôpital et à sa partition isolée, capables de s'entraîner à partir de paramètres globaux sans exposer de données brutes.
+
+- **Propriétaire unique** : chaque client possède exactement une partition (`HOSP_TUN`, `HOSP_SOU`, `HOSP_SFX`).
+- **Round local** : `train_round(global_params)` appelle obligatoirement `set_params(global_params)` avant `fit()`, pour partir des mêmes paramètres globaux à chaque round.
+- **Entraînement local uniquement** : utilise uniquement ses propres `X_local`, `y_local` copiés. Aucune fusion de données.
+- **Mise à jour restreinte** : retourne `{hospital_id, coef (copie), intercept (copie), n_samples, num_samples}`. Aucun `X`, `y`, `meta`, historique de features.
+- **Copies & isolation** : paramètres retournés copiés, états mutables non partagés entre clients, accès inter-hôpitaux impossible.
+- **Pas de class_weight='balanced'** : tous clients utilisent `class_weight=None`. Sfax n'a que des négatifs (0 positifs) dans les partitions utilisées ; équilibrage indépendant serait incohérent.
+- **Client tout-négatif** : Sfax géré sans erreur, entraînement fini, paramètres restitués finis.
+- **Taux d'apprentissage/itérations identiques** : mêmes hyperparamètres pour tous les clients dans cette expérience initiale.
+
+- **Initialisation round** : séparation claire "recevoir paramètres globaux" vs "entraîner localement".
+- **Minimisation de fuite** : n'échanger que des paramètres agrégables, pas des échantillons.
+- **Gestion client dégénéré** : cas sans positifs doit rester numériquement stable.
+
+
+
+**Tests focalisés `tests.test_fl_client`** : **13/13 OK** (`Ran 13 tests in 0.755s`)
+- 3 identités hôpital distinctes, liaisons partitions correctes, initialisation depuis mêmes paramètres globaux, isolation entre états clients, pas de données brutes dans update, copies non-mutables, comptes corrects, Sfax tout-négatif OK, déterminisme, validations formes/inputs, pas d'accès inter-hôpitaux, mises à jour finies.
+
+**Suite complète** : **178/178 OK** (`Ran 178 tests in 6.863s`) - 13 nouveaux tests ajoutés.
+
+**Normalisation fixe** : `FIXED_TRANSFORMATION_CONSTANTS` dans `ai_service/fl_utils.py` documente des constantes prédéfinies (`mean/scale` None, `applied: False`). **Aucun** ajustement sur validation/test ni sur données privées agrégées. Aucun scaler global utilisé. Cela correspond aux exigences.
+
+**Ce qui reste non vérifié** : serveur FedAvg, agrégation pondérée, baseline centralisé, boucle complète d'entraînement fédéré.
+
+Micro-step 4 (si approuvé) : serveur d'agrégation FedAvg pondéré par nombre d'échantillons, sans échange de données brutes.
+
+- **Simulation uniquement** : **Ordinary FedAvg ne fournit aucune garantie formelle de confidentialité, secure aggregation ou differential privacy**. Échanger uniquement des paramètres peut encore fuiter de l'information.
+- Pas d'agrégation encore implémentée
+- Pas de transformation appliquée (constantes fixes non utilisées)
+- Pas d'équilibrage de classes (intentionnel pour Sfax sans positifs)
+
+
+## Étape 20 : Step 3.4 micro-step 4 - Serveur d'agrégation FedAvg (2026-10-27)
+
+- Étape n°20
+
+- Création de `ai_service/fl_server.py` (`FederatedAggregator`)
+- Création de `tests/test_fl_server.py` (13 tests focalisés)
+- Mise à jour de `ai_service/fl_client.py` : unification champ update vers `n_samples` uniquement (suppression `num_samples` redondant), tests clients mis à jour
+- Aucun multi-round orchestration, baseline centralisé, réseau/blockchain/secure aggregation/DP, dashboard/API
+
+Ajouter un agrégateur FedAvg déterministe acceptant uniquement des mises à jour locales (paramètres + compte), sans exposer de données brutes.
+
+- **Agrégation pondérée** : $coef_{global} = \sum_k \frac{n_k}{\sum_j n_j} coef_k$, $intercept_{global} = \sum_k \frac{n_k}{\sum_j n_j} intercept_k$
+- **Comptes inégaux** : gère correctement des hôpitaux avec différents nombres d'échantillons
+- **Entrées restreintes** : seuls `hospital_id`, `coef`, `intercept`, `n_samples` acceptés. Rejette `X`, `y`, `meta`, historiques, etc.
+- **Validations** : collections vides, IDs dupliqués, comptes négatifs/zéro totaux, NaN/Inf, formes/dimensions incompatibles, mises à jour malformées
+- **Sécurité des copies** : jamais de mutation des updates clients, retourne des tableaux copiés indépendants
+- **Auditabilité** : identités hôpitaux et comptes conservés, pas de données patients
+
+- **FedAvg pondéré** : poids = taille de partition locale
+- **Agrégation stricte** : interface minimale réduit surface de fuite
+- **Ordre indépendant** : agrégation commutative
+
+
+
+**Tests focalisés `tests.test_fl_server`** : **13/13 OK**
+- Agrégation pondérée basique, comptes inégaux, agrégation intercept, indépendance ordre, IDs dupliqués rejetés, collections vides, comptes invalides/zéro, NaN/Inf, dimensions incompatibles, rejet données brutes, pas de mutation, déterminisme, calcul manuel sur 3 hôpitaux
+
+**Tests clients mis à jour** : toujours OK avec champ unique `n_samples`
+
+**Suite complète** : **191/191 OK** (+13 nouveaux tests)
+
+**Ce qui reste non vérifié** : orchestration multi-rounds, baseline centralisé, intégration bout-en-bout
+
+Micro-step 5 (si approuvé) : orchestration multi-rounds (clients démarrent chaque round depuis globaux identiques, agrégation, itérations)
+
+- **Simulation uniquement** : **Ordinary FedAvg ne fournit aucune garantie formelle de confidentialité, secure aggregation ou differential privacy**. Les mises à jour de modèle peuvent encore fuir de l'information sur les données locales.
+- Agrégateur seul, pas d'orchestration
+- Pas de mécanismes de confidentialité supplémentaires
+
+
+## Étape 21 : Step 3.4 micro-step 5 - Orchestration multi-rounds FedAvg + baseline centralisé (2026-10-27)
+
+- Étape n°21
+
+- Création de `scripts/train_federated_sim.py` (orchestration multi-rounds + baseline centralisé)
+- Création de `tests/test_fl_training.py` (9 tests focalisés)
+- Correction serveur : `n_samples` doit être > 0 (chaque client), ajout test régression
+- Mise à jour `ai_service/fl_client.py` unification champ unique `n_samples`
+- Mise à jour tests clients/serveur
+- Aucun fichier Step 3.3/API/dashboard/modifié
+
+Orchestrer des rounds FedAvg avec réinitialisation globale identique à chaque round, et fournir un baseline centralisé dans un chemin explicitement séparé.
+
+- **FedAvg multi-rounds** : initialisation globale identique, chaque client reçoit mêmes paramètres globaux, s'entraîne localement, agrégation pondérée, nouveau global pour round suivant.
+- **Réinitialisation par round** : tous clients partent des mêmes paramètres globaux à chaque round (vérifié).
+- **Baseline centralisé** : utilise même `BinaryLogisticRegression` NumPy, mêmes features/conventions, données agrégées **uniquement** dans `run_centralized_baseline()` (chemin offline benchmark explicitement étiqueté). Jamais dans API serveur/client.
+- **Hyperparams/seuils** : sélection sur train/val uniquement, test non utilisé
+- **Pas de promesse d'amélioration** : comparaison uniquement, aucun revendication automatique
+- **Pas de garantie** : échanges de paramètres peuvent fuir de l'information
+
+- **Orchestration fédérée** : boucle serveur/clients avec agrégation
+- **Séparation claire** : pooling centralisé restreint au benchmark uniquement
+
+
+
+### 8) Tests effectués, résultats réels
+**Tests focalisés training** : 9/9 OK
+**Tests serveur/clients mis à jour** : OK
+**Suite complète** : **200/200 OK**
+
+Vérifié: propagation multi-rounds, reset global par round, déterminisme, isolation splits, baseline avec données équivalentes, configurations malformées, stabilité numérique, pas de transfert données brutes.
+
+Micro-step 6 (si approuvé) : évaluation finale sur test held-out uniquement, rapport comparatif sans ajuster hyperparams sur test.
+
+- **Simulation uniquement** - aucune garantie formelle confidentialité/secure aggregation/differential privacy
+- Orchestration basique
+- Pas de rapport test final dans ce micro-step
+- Baseline centralisé avec pooling uniquement dans chemin benchmark
+
+
+## Étape 22 : Step 3.4 micro-step 6 - Évaluation finale fédéré vs centralisé (2026-10-27)
+
+- Étape n°22
+
+- Création de `scripts/eval_federated.py` (évaluation finale held-out test)
+- Création de `reports/fl_simulation.json` (résultats réels reproductibles)
+- Tests existants: 200/200 OK, aucun test supprimé
+- Serveur corrigé: `n_samples > 0` par client (micro-step 4 fix), clients unifiés à `n_samples` unique
+
+Évaluer fédéré vs centralisé sur test held-out une seule fois, avec hyperparams choisis sur train/val uniquement.
+
+- **Orchestration**: 10 rounds FedAvg, 20 itérations locales, lr 0.01, même params globaux chaque round, agrégation pondérée
+- **Baseline centralisé**: même `BinaryLogisticRegression` NumPy, mêmes features 18, pooling **uniquement** dans chemin benchmark explicite
+- **Test once**: évaluation held-out test après configuration figée
+- **Métriques**: précision/rappel/F1/matrice confusion par global et par hôpital
+- **Analyse reporting_error**: pics isolés évalués séparément
+
+### 5) Résultats réels (held-out test)
+**Fédéré global**: TP=3, TN=1194, FP=10, FN=53, P=0.231, R=0.054, F1=0.087, acc=0.950, n=1260
+**Centralisé global**: TP=3, TN=1192, FP=12, FN=53, P=0.200, R=0.054, F1=0.085, acc=0.948, n=1260
+
+Apprentissage modeste (faible rappel) - comportement attendu avec modèle linéaire simple, peu de rounds/itérations. Fédéré légèrement meilleur que centralisé ici mais **aucune promesse** d'amélioration.
+
+### 6) Limites et avertissements
+- **Confidentialité**: ORDINARY FEDAVG HAS NO FORMAL PRIVACY GUARANTEE, NO SECURE AGGREGATION, NO DIFFERENTIAL PRIVACY
+- **Données**: simulation synthétique uniquement
+- **Déséquilibre**: BCE non pondéré, Sfax tout-négatif en entraînement local
+- **Normalisation**: aucune transformation appliquée (pas de scaler ajusté)
+- **Fenêtres corrélées**, petit nombre de simulations
+
+### 7) Vérification
+- Suite complète: 200/200 OK
+- CSV restaurés (uniquement fins de ligne)
+- Step 3.3 intact, API/dashboard inchangés
+
+
+## Étape 23 : Corrections post-review PR #2 (2026-10-27)
+
+- Étape n°23
+
+### 2) Ce que nous avons fait
+Corrections demandées par le reviewer indépendant sur feature/federated-simulation (a6a7f00).
+
+### 3) Défauts corrigés
+- **Client**: renforcement de la cohérence hospital_id/metadata, rejet split non-train, validation stricte shapes (X (n,18), y 1D)
+- **Serveur**: schéma exact (hospital_id, coef, intercept, n_samples), rejet clés inconnues (dont patient_records)
+- **Modèle**: rejet labels colonne (n,1), validation shapes stricte
+- **Tests**: ajout tests régression pour les cas ci-dessus, checks gradient finis, reset paramètres entre rounds
+- **Nettoyage**: espaces finaux supprimés dans fichiers FL/tests/scripts
+
+### 4) Intégrité évaluation
+- Hyperparams actuels fixés (non sélectionnés exhaustivement) - remarque documentée
+- Test held-out non réévalué/tuné
+- Résultats historiques conservés (recall 3/56, F1~0.087) - non prêts pour clinique/production
+- Pas de garantie confidentialité (FedAvg seul, pas secure aggregation/dp)
+
+### 5) Vérification
+- Tests focalisés FL + suite complète: 200/200 OK
+- git diff --check propre
+- Step 3.3/API/dashboard inchangés
+
+
+## Étape 24 : Corrections post-review PR #2 + sélection train/val + évaluation seeds vierges (2026-10-27)
+
+- Étape n°24
+
+### 2) Corrections défauts confirmés
+- Client: cohérence hospital_id/métadonnées, rejet split non-train, formes strictes (X 2D, y 1D), partition vide refusée (comportement cohérent avec serveur), copies uniquement.
+- Serveur: schéma exact (hospital_id, coef, intercept, n_samples), rejet clés inconnues (dont patient_records).
+- Modèle: rejet labels colonne (n,1), validation formes stricte.
+- Tests régression ajoutés et **collectés** (correction: les ajouts précédents étaient hors classe; maintenant dedans). Checks gradient fini, reset paramètres entre rounds, isolation/comptage/agrégation/déterminisme.
+- Espaces finaux nettoyés dans fichiers FL/tests/scripts.
+
+### 3) Intégrité évaluation (train/val uniquement, pas de test)
+- Investigation magnitudes train: feature `robust_zscore` (index 9) std ~6e6 (MAD≈0) → effondrement sans transformation.
+- Grid recherche sur train/validation uniquement (clip {None,10,5,3}, lr {0.01,0.1,0.5}, local_iter {20,100}, rounds {5,10,20}), sélection par F1 validation à seuil choisi sur validation. Config figée dans `reports/fl_frozen_config.json`, `selected_on_test: false`.
+- Transform fixe sans ajustement (winsorisation) appliqué explicitement orchestration; non utilisé pour scaler agrégé.
+
+### 4) Nouvelle évaluation held-out à seeds vierges
+- Seeds vierges choisis AVANT évaluation par règle fixe: train 4xxx/val 5xxx/test 6xxx, disjoints 1xxx/2xxx/3xxx; disjointes des seeds test v1 (3001-3006). Disparition post-review documentée.
+- `reports/fl_simulation_v1` conservé inchangé (historique). Nouveau `reports/fl_simulation_v2.json`.
+- Fédéré v2 (test fresh): TP=52, TN=1204, FP=0, FN=4, P=1.000, R=0.929, F1=0.963, n=1260
+- Centralisé v2 (test fresh): TP=53, TN=1198, FP=6, FN=3, P=0.898, R=0.946, F1=0.922, n=1260
+- Analyse reporting_error/pics isolés et faux positifs scénario normal enregistrés. Convergence/gradients/prob distributions/per-class métriques documentés.
+
+### 5) Limites et avertissements
+- Simulation uniquement, pas de validité clinique, pas de garantie confidentialité (FedAvg ordinaire, pas secure aggregation, pas DP).
+- Faible nombre de simulations, fenêtres chevauchantes/corrélées, modèle linéaire simple, Sfax tout-négatif, pas de pondération classes.
+- Amélioration v2 due majoritairement à correction échelle feature; résultats ne généralisent pas.
+
+### 6) Vérification
+- Tests: 227/227 OK (incluant tests schéma rapport/isolation/counts/déterminisme/guard)
+- git diff --check propre; CSV uniquement fins de ligne restaurés
+
+
+## Étape 25 : Corrections ciblées post-review PR #2 (2026-10-28)
+
+- Date : 2026-10-28
+- Étape n°25
+
+### 2) Corrections
+- **Client**: métadonnées obligatoires, non-null, exactement len(X), chaque entrée dict avec hospital_id correspondant et split=train, rejet None/[]/trop court/trop long/invalide/non cohérent.
+- **Isolation train/val**: `partition_hospital_data` supporte `splits` (interdiction explicite test), `scripts/diagnose_federated_trainval.py` utilise `splits=["train","val"]` uniquement. Test de régression anti-génération test.
+- **Scripts entraînement**: `run_federated_training`/`run_centralized_baseline` routent via `apply_fixed_feature_transform`, utilisent config gelée si disponible, `use_validation_for_selection` retiré/déprécié sans effet trompeur, chemins compatibles.
+- **Gradient**: vérification non-finie gradients/mises à jour, test un pas `fit()` vs différences finies (lr/signe/normalisation), cohérence perte.
+- **Tests significatifs**: remplacement `assertTrue(True)`, vérification params globaux entrants par round, comparaison client réutilisé/frais, valeurs features/labels vs extracteur Step 3.3, warmup 21 observations, fuites inter-histoires, isolation validation.
+
+### 3) Vérification
+- Tests complets: **239/239 OK**
+- `git diff --check`: **0**
+- v1 `reports/fl_simulation.json` inchangé, v2/config/frozen/diagnostics préservés
