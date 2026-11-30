@@ -120,7 +120,7 @@ credentials or real outbreak information were submitted.
 From a fresh clone, on Kali Linux:
 
 ```bash
-cd "/home/firas/2 FIRAS/ISIMM/Projects/MONITUS/.worktrees/hedera-hcs"
+# Run all commands from the repository root
 python3 -m venv .venv
 source .venv/bin/activate
 python3 -m pip install --upgrade pip
@@ -129,7 +129,7 @@ python3 -m pip install --upgrade pip
 On Windows PowerShell:
 
 ```powershell
-cd "C:\Users\doudaa\Documents\MONITUS\.worktrees\hedera-hcs"
+# Run all commands from the repository root
 py -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
 ```
@@ -203,7 +203,7 @@ topic, fill `.env` with operator credentials, leave `HEDERA_TOPIC_ID` empty,
 then run:
 
 ```bash
-cd "/home/firas/2 FIRAS/ISIMM/Projects/MONITUS/.worktrees/hedera-hcs"
+# Run all commands from the repository root
 export PYTHONPATH="$PWD"
 .venv/bin/python scripts/hedera_hcs_demo.py create-topic --allow-topic-create
 ```
@@ -247,7 +247,7 @@ No credentials, internet access, SDK install or HBAR required.
 ```bash
 export PYTHONPATH="$PWD"
 .venv/bin/python scripts/hedera_hcs_demo.py \
-  --store /tmp/opencode/monitus-sprint02/evidence.json \
+  --store data/hedera/evidence-sprint02.json \
   offline --incident data/synthetic/hedera_incident.json
 ```
 
@@ -255,8 +255,9 @@ PowerShell equivalent:
 
 ```powershell
 $env:PYTHONPATH = (Get-Location).Path
-.\.venv\Scripts\python.exe scripts\hedera_hcs_demo.py offline `
-  --incident data\synthetic\hedera_incident.json
+.\.venv\Scripts\python.exe scripts\hedera_hcs_demo.py `
+  --store data\hedera\evidence-sprint02.json `
+  offline --incident data\synthetic\hedera_incident.json
 ```
 
 Observed result: payload hash
@@ -661,14 +662,14 @@ internet, HBAR or SDK installation. The real test is separate and skipped by
 default.
 
 ```bash
-cd "/home/firas/2 FIRAS/ISIMM/Projects/MONITUS/.worktrees/hedera-hcs"
+# Run all commands from the repository root
 export PYTHONPATH="$PWD"
 
 # New Hedera tests only, with the branch-local SDK environment
 .venv/bin/python -m unittest discover -s tests -p 'test_hedera_*.py' -v
 
 # Complete repository suite, with the existing project dependency environment
-/home/firas/2\ FIRAS/ISIMM/Projects/MONITUS/.venv/bin/python \
+.venv/bin/python \
   -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
@@ -677,7 +678,7 @@ PowerShell equivalents:
 ```powershell
 $env:PYTHONPATH = (Get-Location).Path
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p 'test_hedera_*.py' -v
-& "C:\Users\doudaa\Documents\MONITUS\.venv\Scripts\python.exe" -m unittest discover -s tests -p 'test_*.py' -v
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
 Observed results (skips are never counted as passes):
@@ -704,7 +705,7 @@ Observed results (skips are never counted as passes):
 - Sprint 04 complete repository suite in the existing project `.venv`:
   `Ran 277 tests`, `OK (skipped=1)` — 276 passed, 0 failed, 0 errors,
   1 skipped. The exact command was:
-  `PYTHONPATH="$PWD" "/home/firas/2 FIRAS/ISIMM/Projects/MONITUS/.venv/bin/python" -m unittest discover -s tests -v`.
+  `PYTHONPATH="$PWD" .venv/bin/python -m unittest discover -s tests -v`.
 
 Environment note: the branch-local `.venv` intentionally contains only the
 pinned Hedera SDK. A Sprint 04 full-suite run there found 277 tests with
@@ -879,7 +880,7 @@ both internally and against freshly recomputed material before any publication
 function can run. The offline dry run was executed with:
 
 ```bash
-cd "/home/firas/2 FIRAS/ISIMM/Projects/MONITUS/.worktrees/hedera-hcs"
+# Run all commands from the repository root
 PYTHONPATH="$PWD" .venv/bin/python scripts/hedera_command_center_publication.py prepare
 ```
 
@@ -894,7 +895,7 @@ The exact future command, **not executed**, for a separately authorized testnet
 publication is:
 
 ```bash
-cd "/home/firas/2 FIRAS/ISIMM/Projects/MONITUS/.worktrees/hedera-hcs"
+# Run all commands from the repository root
 PYTHONPATH="$PWD" .venv/bin/python scripts/hedera_command_center_publication.py \
   --store data/hedera/evidence-sprint04.json publish --allow-testnet-publish
 ```

@@ -1020,3 +1020,52 @@ Corrections demandées par le reviewer indépendant sur feature/federated-simula
 - Tests complets: **239/239 OK**
 - `git diff --check`: **0**
 - v1 `reports/fl_simulation.json` inchangé, v2/config/frozen/diagnostics préservés
+
+
+## 30 novembre 2026 - CHAHD-05B : inclusion fédérée et préparation finale de la version
+
+Objectif : inclure l'implémentation fédérée comme module expérimental isolé dans une branche candidate distincte, préparer la documentation finale et vérifier l'intégrité sans toucher à la branche validée.
+
+### 1) Sécurité et bases
+- Après `fetch origin`, les bases restaient exactes : intégration `95458b267e1a41d9c882e683bc4e3e8c32030001`, master `4a4aca0f254f1a60b2251f97cf59afdcc2f725b8`, CHAHD `832d02b3ddd5dd9fb53b89b81130a8cafe7738b1`, FIRAS `3509703b9b4ea0d80d5fab1a022247ce93a71460`, fédéré `1087ac477b84626d15cbc98a771adbe15e05c443`.
+- Aucune branche n'avait avancé. Le chemin `C:\Users\Chahd\MONITUS-final-candidate` était libre.
+- Une nouvelle worktree et la branche `integration/monitus-final-candidate` ont été créées depuis le commit d'intégration validé. Les worktrees source et publication n'ont pas été modifiés.
+
+### 2) Fusion contrôlée
+- Fusion ordinaire `--no-ff` du commit fédéré épinglé dans la branche candidate.
+- Seul conflit : `LEARNED.md`. La résolution a conservé toutes les lignes non vides uniques des deux parents : 546 lignes uniques côté intégration, 328 côté fédéré, 766 dans le résultat, 0 ligne unique manquante.
+- Commit de fusion créé : `c9f3d24cf7ec6a78c1af1a255229b1dde7cf71c4`, avec les deux parents `95458b267e1a41d9c882e683bc4e3e8c32030001` et `1087ac477b84626d15cbc98a771adbe15e05c443`.
+- Aucun changement détecté dans les détecteurs, seuils, CSV synthétiques, modèles,adaptateur de preuve, canonicalisation, tableau de bord ni contrat Hedera par rapport au commit validé.
+
+### 3) Erreur de vérification corrigée
+- Les scripts fédérés n'implémentent pas `--help`. Une sonde `--help` les a donc exécutés et a réécrit quatre rapports suivis : `fl_frozen_config.json`, `fl_simulation.json`, `fl_simulation_v2.json` et `fl_trainval_diagnostics.json`.
+- Les quatre fichiers ont été restaurés depuis le commit de fusion avec `git restore --source=HEAD`. Le statut était propre avant la rédaction de la documentation. Aucune modification de rapport n'est incluse dans le commit final.
+
+### 4) Documentation préparée
+- `README.md` remplacé par un README complet et ancré dans les fichiers réels : logo `assets/branding/monitus_logo_transparent.png`, architecture, scénarios, workflow Hedera, module fédéré, démarrage PowerShell Python 3.12.10, commandes de test, limites et avertissements.
+- `docs/FEDERATED_SIMULATION.md` créé : trois hôpitaux synthétiques, 18 caractéristiques, fenêtre de 21 observations, régression logistique NumPy, FedAvg pondéré, isolations train/validation/test, commandes, chemins de rapports et métriques lues dans les rapports suivis.
+- `docs/DEMO_RUNBOOK.md` créé : installation, démarrage sans identifiants, échauffement Plotly, trois scénarios, enquête du 18 mars 2024, Evidence & Audit, coordination humaine, démonstration fédérée séparée, vérification Mirror future et repli hors ligne.
+- `docs/HEDERA_HCS_INTEGRATION.md` : les chemins absolus d'autres machines ont été remplacés par des commandes depuis la racine du dépôt. Les résultats historiques n'ont pas été changés.
+- Aucun LICENSE, COPYING ou NOTICE n'existe. Aucune licence n'a été inventée ; la décision reste à prendre par les propriétaires du projet.
+
+### 5) Validation réelle
+- Python du projet : 3.12.10. Toutes les commandes documentées et tous les chemins documentés ont été vérifiés depuis la candidate.
+- `prepare` Hedera en mode sec : `status=not_published`, `published=false`, `mode=dry_run`. Aucun réseau, identifiant ou écriture de store.
+- Porte de hachage canonique dans deux processus neufs : PID 18924 et 18324, tous les contrôles vrais. Incident `INC-62910CA8065DE496CA113941`, assessment `417925330aced3810ee5c7772e954dabd3da02b90138a506436e6160f35c50ac`, payload `5ec620d017e42d3f39e7b2e64740ec8dd8b15480b723f4a1d848710476a66617`, enveloppe `69901a966aceb8746703c51bff47b67671206ef3371db03742fe1b80f757e2bf`, `upstream_evidence_hash=null`, `not_published`.
+- Tests fédérés : 101 tests, `OK`, en 56,116 s.
+- Suite combinée : 436 tests découvertes, `OK (skipped=1)` en 71,167 s. Le skip est le test réel Hedera opt-in.
+- Ces résultats viennent de la branche candidate finale, pas d'une publication sur la branche intégrée.
+
+### 6) QA navigateur
+- Le port 8504 était occupé par un processus antérieur. La candidate a donc été lancée sur le port libre 8510 avec l'URL `http://127.0.0.1:8510/`.
+- Les cinq sections du tableau de bord ont été ouvertes et vérifiées. Les trois scénarios ont été sélectionnés dans l'interface. Aucune erreur console n'a été observée.
+- En Evidence & Audit, la date `2024-03-18` donne la requête exacte avec l'incident et le payload attendus, et le message indique explicitement qu'aucune preuve correspondante n'est publiée.
+- Une première attente automatisée sur un texte trop précis du scénario `Reporting error` n'a pas abouti ; une vérification directe a confirmé la sélection `Selected Reporting error` et les `Data-quality notes`.
+- Captures hors dépôt : `01-overview-regional-outbreak.png`, `02-evidence-audit-2024-03-18.png` et `03-response-coordination.png` dans `C:\Users\Chahd\AppData\Local\Temp\opencode\monitus-chahd05b-qa\screenshots`.
+
+### 7) Limites et décisions
+- Le module fédéré reste isolé et opt-in : aucun import depuis le tableau de bord, aucune training automatique, aucun paramètre fédéré dans l'évaluation canonique.
+- Aucune garantie formelle de confidentialité, secure aggregation ni differential privacy. Pas de déploiement réel ni de validation clinique.
+- La publication Hedera et la ratification du contrat restent des décisions séparées, coordonnées par FIRAS.
+- Aucune écriture Hedera, publication, clé, portefeuille, signature, fusion dans master, modification de la branche validée, PR GitHub ni historique réécrit n'a eu lieu pendant cette tâche.
+- Incertitude : les décisions de licence et d'attribution des actifs ne sont pas encore arrêtées ; le README ne revendique aucun propriétaire ni licence.

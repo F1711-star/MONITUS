@@ -1,3 +1,276 @@
+<div align="center">
+  <img src="assets/branding/monitus_logo_transparent.png" alt="MONITUS logo" width="420">
+</div>
+
 # MONITUS
 
-MONITUS is an AI-powered, cross-hospital disease outbreak detection and decentralized emergency-response platform built using the Hedera network. By aggregating anonymized, non-patient-identifying health signals from multiple hospitals, the AI outbreak-detection component analyzes trends and detects early warning signs of potential outbreaks in near real-time. Once a potential threat is identified, the system leverages Hedera's distributed ledger technology to facilitate a shared emergency response across participating institutions. Through transparent, immutable logging and decentralized coordination mechanisms, hospitals and authorized response entities can securely share alerts, resource requests, and response actions. Designed with privacy and safety as priorities, MONITUS focuses on aggregated data only, with no real patient data being used or stored in the initial stages. Ultimately, MONITUS aims to improve cross-institutional collaboration, reduce response times, and help contain outbreaks before they become widespread crises.
+**Synthetic cross-hospital outbreak-signal dashboard with a proposed Hedera evidence path and an isolated federated-learning simulation.**
+
+MONITUS is a hackathon-ready prototype for exploring how hospitals can compare **aggregate, synthetic, non-patient-identifying** signals, review statistical and AI-generated alerts, and preserve an audit trail for later human authorization. It is **not** a clinical product and does **not** contain real patient data.
+
+![Status](https://img.shields.io/badge/data-synthetic-only-blue) ![Dashboard](https://img.shields.io/badge/dashboard-Command%20Center-purple) ![Hedera](https://img.shields.io/badge/evidence-PROPOSED-orange) ![Federated](https://img.shields.io/badge/federated-isolated%20experimental-yellow)
+
+---
+
+## 1. Problem
+
+Public-health teams need early visibility when several sites see a similar rise in respiratory reports. In practice, a single hospital's counts can be noisy: reporting failures produce one-day spikes, while a real regional pattern requires corroboration across sites and time. MONITUS explores that workflow without exposing patient records:
+
+- individual sites keep their own observations;
+- a shared dashboard shows only synthetic, aggregated scenarios;
+- reviewers see why a signal was produced and what remains uncertain;
+- an evidence hash can later be compared with an external ledger record;
+- no alert automatically triggers a response.
+
+## 2. Implemented solution
+
+The repository implements:
+
+1. A Streamlit **Command Center** with five sections.
+2. Three deterministic synthetic scenarios: `Normal baseline`, `Regional outbreak`, and `Reporting error`.
+3. Existing detection components: anomaly, EWMA, regional corroboration, and the Step 3.3 ML detector.
+4. A read-only, credential-free Hedera evidence adapter using the shared canonicalization payload and an exact four-field query.
+5. A proposed evidence contract and golden artifact that remains `not_published`.
+6. An **isolated, opt-in** federated simulation: three synthetic hospital clients, local logistic regression, and sample-weighted FedAvg.
+7. A complete safe regression suite; live blockchain-write tests are opt-in and skipped by default.
+
+## 3. System architecture
+
+```text
+data/synthetic/*.csv
+        |
+        v
+ai_service/                 demo/dashboard.py
+  anomaly_detector.py         Command Center
+  ewma_detector.py            Overview / Hospital Network / Incident Center
+  regional_detector.py        Evidence & Audit / Response Coordination
+  ml_detector.py
+  ml_features.py        <---- evidence adapter (read-only)
+        |                           |
+        v                           v
+reports/ml_evaluation.json    hedera_hcs/
+reports/detector_benchmark.json  canonical.py / query.py / service.py
+                                   evidence.py / publication.py
+
+ai_service/fl_* modules       scripts/*federated*.py
+  (isolated simulation)          reports/fl_*.json
+```
+
+The active surveillance path reads synthetic CSV files and renders derived results. The federated modules are imported only by their own scripts and tests; they do not sit between the CSV files and the dashboard.
+
+## 4. Main capabilities
+
+- Deterministic scenario computation rather than estimated or invented metrics.
+- Cross-hospital same-date corroboration with persistence checks.
+- Explicit treatment of the reporting-error scenario as a data-quality event.
+- Transparent threshold metadata shown in the interface; no tuning happens in the dashboard.
+- Exact assessment identity derivation: date, scenario, incident ID, and payload hash.
+- Credential-free read-only evidence display with provenance notes.
+- Separate, reproducible FL scripts and reports.
+- Human-review language throughout: signals are not instructions.
+
+## 5. Cross-hospital detection workflow
+
+1. `data/synthetic/normal.csv`, `regional_outbreak.csv`, or `reporting_error.csv` is selected in the dashboard.
+2. `demo.dashboard.compute_scenario()` runs the current detection engines on the selected file.
+3. `Overview`, `Hospital Network`, and `Incident Center` present daily counts, anomalies, regional signals, and per-hospital context.
+4. A regional signal requires multi-hospital support and persistence before it is shown as requiring review.
+5. A one-day spike at one site is presented as a reporting error, not as a confirmed outbreak.
+6. Anything shown to a reviewer remains a statistical signal for human assessment.
+
+See `docs/ML_REVIEW_NOTES.md` for the detector review and benchmark context.
+
+## 6. Hedera evidence workflow
+
+The evidence path is **PROPOSED · pending joint ratification** and is not an approval or a publication claim.
+
+1. The real assessment is derived from `regional_outbreak` on `2024-03-18`.
+2. Shared canonicalization derives incident `INC-62910CA8065DE496CA113941`.
+3. The canonical payload SHA-256 is `5ec620d017e42d3f39e7b2e64740ec8dd8b15480b723f4a1d848710476a66617`.
+4. The envelope SHA-256 is `69901a966aceb8746703c51bff47b67671206ef3371db03742fe1b80f757e2bf`.
+5. `demo/evidence_adapter.py` builds an exact four-field query and asks the provider for a matching record only.
+6. The bundled golden artifact in `docs/evidence/hedera-command-center-golden.json` is `not_published`, with `upstream_evidence_hash=null`.
+
+The historical Sprint 02 testnet proof uses incident `SYN-INC-2026-11-29-REGIONAL-001`, topic `0.0.11662667`, sequence `1`, and payload hash `814052a9744f80e7ad848d613c476d6a505b24be55c1623dc2c2aff88c312611`. It is a separate simulated incident and must **never** be attached to the `2024-03-18` reference assessment.
+
+See `docs/HEDERA_EVIDENCE_CONTRACT.md`, `docs/HEDERA_EVIDENCE_CONTRACT_V1.md`, and `docs/HEDERA_HCS_INTEGRATION.md`.
+
+## 7. Federated simulation architecture
+
+`docs/FEDERATED_SIMULATION.md` contains the full technical description. In summary:
+
+- participants: `HOSP_TUN`, `HOSP_SOU`, `HOSP_SFX`;
+- local partitions generated from synthetic simulations, with train/validation/test isolation;
+- 18 causal features from `ai_service/ml_features.py`, using the same 21-observation warmup as Step 3.3;
+- `BinaryLogisticRegression` written with NumPy;
+- each client starts a round from global parameters, trains only on its own partition, and returns only `hospital_id`, `coef`, `intercept`, and `n_samples`;
+- `FederatedAggregator` performs sample-weighted FedAvg;
+- no raw data or metadata crosses the client/server boundary;
+- no secure aggregation, no differential privacy, no formal privacy guarantee, and no clinical validation.
+
+## 8. Repository structure
+
+```text
+assets/branding/        tracked MONITUS logo, symbol and favicon
+ai_service/             detectors, feature builder, API, isolated FL modules
+data/synthetic/         three scenario CSVs and two Hedera demo JSON files
+demo/                   Streamlit dashboard and read-only evidence adapter
+docs/                   technical documentation, evidence contract, runbook
+docs/evidence/          golden artifact and historical testnet proof
+hedera_hcs/             shared canonicalization, query and evidence services
+models/                 tracked ML artifacts
+reports/                ML, benchmark, and FL evaluation reports
+scripts/                training, evaluation and Hedera CLI scripts
+tests/                  complete unittest suite
+.streamlit/             dashboard theme configuration
+```
+
+## 9. Windows PowerShell quickstart
+
+Run all commands from the repository root.
+
+### 9.1 Python
+
+Python **3.12.x** is the validated version; this repository was checked with Python `3.12.10`.
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+```
+
+### 9.2 Dependencies
+
+Install in this order:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-ml.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements-api.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements-dashboard.txt
+```
+
+`requirements-hedera.txt` is optional and only needed for the real Hedera adapter:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-hedera.txt
+```
+
+The normal dashboard and test suite do not need Hedera credentials, the SDK, internet access, HBAR, or wallet access.
+
+### 9.3 Dashboard startup
+
+```powershell
+$env:PYTHONPATH = (Get-Location).Path
+.\.venv\Scripts\python.exe -m streamlit run demo/dashboard.py --server.port 8504
+```
+
+Open <http://127.0.0.1:8504>. The first Plotly render may take longer than later interactions; open the page once and click through all sections before presenting. See `docs/DEMO_RUNBOOK.md`.
+
+## 10. Scenario demonstrations
+
+Use the sidebar selector:
+
+1. **Normal baseline** — stable synthetic reporting; no anomalies or regional signals expected.
+2. **Reporting error** — one-day synthetic spike at a single site; data-quality interpretation.
+3. **Regional outbreak** — sustained synthetic increase at two sites with corroboration and persistence checks.
+
+For the `2024-03-18` reference, choose **Regional outbreak** and open **Evidence & Audit**.
+
+## 11. Evidence verification instructions
+
+Offline preparation is read-only:
+
+```powershell
+$env:PYTHONPATH = (Get-Location).Path
+.\.venv\Scripts\python.exe scripts/hedera_command_center_publication.py prepare
+```
+
+This recomputes and compares canonical material; it does not load credentials, contact a network, publish, or create a local evidence store. The expected status remains `not_published`.
+
+If genuine matching evidence becomes available in a local evidence store, verification is read-only:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/hedera_hcs_demo.py `
+  --store data/hedera/evidence-sprint04.json `
+  verify --incident-id INC-62910CA8065DE496CA113941
+```
+
+Do **not** run this as a claim for the reference assessment until an independently matching publication exists. Do not reuse the Sprint 02 incident for this query. See `docs/DEMO_RUNBOOK.md` for the offline fallback.
+
+## 12. Federated simulation demonstration
+
+Read-only inspection of the tracked evaluation:
+
+```powershell
+Get-Content reports\fl_simulation_v2.json -Raw
+```
+
+Run the FL tests:
+
+```powershell
+$env:PYTHONPATH = (Get-Location).Path
+.\.venv\Scripts\python.exe -m unittest tests.test_fl_client tests.test_fl_model `
+  tests.test_fl_partitioning tests.test_fl_reporting tests.test_fl_server `
+  tests.test_fl_training -v
+```
+
+The existing orchestration and evaluation scripts are:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/train_federated_sim.py
+.\.venv\Scripts\python.exe scripts/eval_federated.py
+.\.venv\Scripts\python.exe scripts/eval_federated_v2.py
+.\.venv\Scripts\python.exe scripts/diagnose_federated_trainval.py
+```
+
+These scripts currently write fixed paths under `reports/` and do not expose an output-directory option. For a non-mutating demonstration, use the tracked reports and the test command above, or run the scripts in a disposable clone. Do not run them as part of dashboard startup.
+
+## 13. Tests and actual results
+
+Complete safe suite from the final-candidate worktree:
+
+```powershell
+$env:PYTHONPATH = (Get-Location).Path
+$env:MONITUS_RUN_REAL_HEDERA_TEST = '0'
+$env:MONITUS_ALLOW_HCS_WRITE = '0'
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p 'test_*.py' -v
+```
+
+Observed on the final candidate: `Ran 436 tests`, `OK (skipped=1)` — 435 passed, 0 failures, 0 errors, 1 intentional real-testnet opt-in skip.
+
+Federated-only command in section 12: `Ran 101 tests`, `OK`.
+
+## 14. Synthetic-data disclosure
+
+Every dashboard scenario, federated partition, and evidence demonstration in this repository uses synthetic or aggregated non-identifying data. No patient names, patient IDs, medical records, diagnoses, raw clinical observations, or real outbreak information are included. The generator and prompts are in `scripts/generate_hospital_data.py` and `scripts/train_ml_detector.py`.
+
+## 15. Human-in-the-loop safety
+
+MONITUS surfaces signals for people to assess. The Response Coordination checkboxes are visually simulated only: they are not blockchain multisig, enforceable authorization, clinical instructions, emergency escalation, or recorded decisions. Hedera logging remains planned, not active in the dashboard. The evidence contract is proposed, not ratified.
+
+## 16. Privacy limitations
+
+The FL path exchanges model parameters only in-process, but ordinary FedAvg is **not** a privacy mechanism. Model updates can leak information about local data. There is no secure aggregation, no differential privacy, no formal privacy guarantee, no real hospital deployment, and no clinical validation. Do not describe the simulation as privacy-preserving.
+
+## 17. Known limitations and future work
+
+- No real hospital integration or production deployment.
+- No clinical validation or medical advice.
+- The canonical `2024-03-18` assessment is not published; publication requires separate authorization and joint ratification.
+- No federated dashboard page; federation stays opt-in and isolated.
+- The FL report scripts write fixed `reports/` paths.
+- The first Plotly render can be slower than subsequent renders; use the warm-up in the runbook.
+- Licensing and asset-ownership decisions are still required; no license is asserted here.
+- Future work includes formal privacy mechanisms, transport boundaries, clinical evaluation, and ratified evidence workflows.
+
+## 18. Documentation
+
+- `docs/DEMO_RUNBOOK.md` — presentation sequence and offline fallback.
+- `docs/FEDERATED_SIMULATION.md` — FL architecture and verified report values.
+- `docs/ML_REVIEW_NOTES.md` — detector review.
+- `docs/PROJECT_PLAN.md` — implementation history.
+- `docs/HEDERA_EVIDENCE_CONTRACT.md` — proposed evidence contract.
+- `docs/HEDERA_EVIDENCE_CONTRACT_V1.md` — public evidence record schema.
+- `docs/HEDERA_HCS_INTEGRATION.md` — Hedera setup, verification, and limitations.
+- `LEARNED.md` — chronological development journal.
+
+No license or contributor ownership claim is made by this README. The repository currently has no `LICENSE`, `COPYING`, or `NOTICE` file; that decision remains with the project owners.
