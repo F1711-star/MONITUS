@@ -158,7 +158,7 @@ def run_jury_demo(
         "local_integrity": {
             "payload_hash_matches_record": recomputed_payload_hash == record.payload_hash,
             "envelope_hash_matches_record": recomputed_envelope_hash == record.envelope_sha256,
-            "envelope_bytes_match_record": envelope_bytes == canonical_json_bytes(record.envelope),
+            "envelope_bytes_match_record": envelope_bytes == canonical_json_bytes(material.envelope),
         },
         "live_verification": live.to_dict() if hasattr(live, "to_dict") else live,
         "transaction_lookup": tx_lookup,

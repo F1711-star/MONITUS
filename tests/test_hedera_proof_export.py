@@ -11,6 +11,7 @@ from unittest import mock
 from hedera_hcs.canonical import canonical_incident, canonical_json_bytes, sha256_hex
 from hedera_hcs.normalize import incident_from_assessment
 from hedera_hcs.evidence import (
+    DEFAULT_MIRROR_NODE_URL,
     PROVENANCE_CAPTURED_HISTORICAL,
     PROVENANCE_LIVE,
     PROVENANCE_OFFLINE_PREPARED,
@@ -177,6 +178,25 @@ class ProofExportTests(unittest.TestCase):
         verifier.verify.assert_called_once()
         # No submit/create-topic methods exist on verifier; mock spec enforces surface.
 
+    def test_default_verifier_and_truthful_export_capture(self):
+        record = verified_record()
+        checker = mock_verifier(record)
+        store, out = self._store_with(record)
+        with mock.patch("hedera_hcs.proof_export.MirrorNodeVerifier", return_value=checker) as factory:
+            export_portable_proof(
+                store_path=store.path,
+                incident_id=record.incident_id,
+                payload_hash=record.payload_hash,
+                assessment_date=record.assessment_date,
+                scenario=record.scenario,
+                output_path=out,
+            )
+            factory.assert_called_once_with(DEFAULT_MIRROR_NODE_URL)
+        captured = load_public_proof(out).document["independent_verification"]
+        self.assertNotIn("receipt_recovery", captured)
+        self.assertNotIn("fresh_process_reverification", captured)
+        self.assertEqual(captured["message_sequence_verification"]["sequence_number"], SEQ)
+
     def test_reject_simulated_pending_submitted_failed_mismatch(self):
         base = verified_record()
         for status, source, prov in [
@@ -293,6 +313,9 @@ class ProofExportTests(unittest.TestCase):
         # overwrite verified proof refused
         with self.assertRaises(ProofExportError):
             self._export_to_existing(rec, out)
+        store, _ = self._store_with(rec)
+        with self.assertRaises(ProofExportError):
+            self._export(rec, store_path=store.path, output_path=out, allow_overwrite=True)
         # corrupt/non-verified file can be overwritten only with allow_overwrite
         out.write_text("{not json", encoding="utf-8")
         store, _ = self._store_with(rec)

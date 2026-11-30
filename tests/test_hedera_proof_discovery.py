@@ -37,7 +37,12 @@ from hedera_hcs.evidence import (
     SOURCE_HEDERA_TESTNET,
     STATUS_PENDING,
 )
-from hedera_hcs.mirror import MirrorNodeVerifier
+from hedera_hcs.mirror import (
+    MirrorNodeVerifier,
+    MirrorVerificationResult,
+    TimestampMessageResult,
+    TransactionLookupResult,
+)
 from hedera_hcs.normalize import incident_from_assessment
 from hedera_hcs.persistence import EvidenceStore
 from hedera_hcs.portable import (
@@ -228,6 +233,64 @@ class TestPortableProofDiscovery(unittest.TestCase):
         return HCSEvidenceService(
             store=EvidenceStore(self.path("empty-evidence-store.json"))
         )
+
+    def test_explicit_authentication_and_sticky_authoritative_mismatch(self):
+        path = self.path("authentication-fixture.json")
+        material = self.canonical_v2()
+        self.write_json(path, self.synthetic_proof(material))
+        query = reference_query()
+        checker = mock.Mock(spec=MirrorNodeVerifier)
+        checker.lookup_transaction.return_value = TransactionLookupResult(
+            True, TX_ID, CONSENSUS, TOPIC_ID, "SUCCESS", "CONSENSUSSUBMITMESSAGE"
+        )
+        checker.lookup_message_by_timestamp.return_value = TimestampMessageResult(
+            True, TOPIC_ID, CONSENSUS, 1, material.envelope_bytes
+        )
+        checker.verify.return_value = MirrorVerificationResult(
+            "verified", True, TOPIC_ID, 1, CONSENSUS, retrieved_bytes=material.envelope_bytes
+        )
+        provider = ReadOnlyHederaEvidenceProvider(self.service())
+
+        with self.proof_paths(command=path), mock.patch.object(
+            portable, "MirrorNodeVerifier", return_value=checker
+        ) as mirror:
+            raw = provider.lookup_query(query)
+            self.assertTrue(provider.can_reverify(query, raw))
+            self.assertEqual(evaluate_evidence_record(raw, query)["state"], "pending")
+            other_query = build_evidence_query(reference_assessment(), scenario="normal")
+            self.assertIsNone(provider.reverify(other_query))
+            mirror.assert_not_called()
+
+            verified = provider.reverify(query)
+            result = evaluate_evidence_record(verified, query)
+            self.assertTrue(result["is_verified"])
+            self.assertEqual(result["provenance"], "live_reverification")
+            self.assertIsNotNone(result["verified_at"])
+            self.assertEqual(provider.lookup_query(query, refresh=True), verified)
+            mirror.assert_called_once()
+
+            checker.lookup_transaction.return_value = TransactionLookupResult(
+                False, TX_ID, reason="Mirror Node unavailable"
+            )
+            unavailable = provider.reverify(query)
+            self.assertEqual(evaluate_evidence_record(unavailable, query)["state"], "submitted")
+            self.assertIsNone(unavailable["verified_at"])
+
+            checker.lookup_transaction.return_value = TransactionLookupResult(
+                True, TX_ID, CONSENSUS, TOPIC_ID, "SUCCESS", "CONSENSUSSUBMITMESSAGE"
+            )
+            checker.lookup_message_by_timestamp.return_value = TimestampMessageResult(
+                True, TOPIC_ID, CONSENSUS, 1, b"conflicting authoritative bytes"
+            )
+            mismatch = provider.reverify(query)
+            self.assertEqual(evaluate_evidence_record(mismatch, query)["state"], "mismatch")
+            self.assertIsNone(mismatch["verified_at"])
+            checker.lookup_transaction.return_value = TransactionLookupResult(
+                False, TX_ID, reason="Mirror Node unavailable"
+            )
+            self.assertEqual(provider.reverify(query), mismatch)
+            self.assertEqual(provider.lookup_query(query, refresh=True), mismatch)
+            checker.verify.assert_called_once()
 
     def test_01_expected_portable_proof_path_is_discovered(self):
         proof_path = self.path("command-center-fixture.json")

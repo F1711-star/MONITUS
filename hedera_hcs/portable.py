@@ -322,10 +322,21 @@ def load_public_proof(
         "retrieved_bytes_match_local_envelope",
     ):
         raise PublicProofError("Captured message bytes do not match the local envelope")
-    for field in ("receipt_recovery", "fresh_process_reverification"):
-        section = _require_mapping(verification.get(field), field)
-        if section.get("status") != STATUS_VERIFIED:
-            raise PublicProofError(f"{field} status is not verified")
+    if "message_sequence_verification" in verification:
+        sequence_check = _require_mapping(
+            verification["message_sequence_verification"], "message_sequence_verification"
+        )
+        if (
+            sequence_check.get("status") != STATUS_VERIFIED
+            or type(sequence_check.get("sequence_number")) is not int
+            or sequence_check["sequence_number"] != sequence
+        ):
+            raise PublicProofError("Captured message sequence verification is inconsistent")
+    else:
+        for field in ("receipt_recovery", "fresh_process_reverification"):
+            section = _require_mapping(verification.get(field), field)
+            if section.get("status") != STATUS_VERIFIED:
+                raise PublicProofError(f"{field} status is not verified")
 
     urls_value = verification.get("verified_urls_checked_http_200")
     if not isinstance(urls_value, list) or not urls_value:
@@ -451,11 +462,17 @@ def reverify_public_proof(
             consensus_timestamp=None,
             provenance=PROVENANCE_LIVE_UNVERIFIED,
         )
-    if correlated.sequence_number != sequence:
+    expected_bytes = canonical_json_bytes(record.envelope)
+    if (
+        correlated.topic_id != topic_id
+        or correlated.consensus_timestamp != consensus
+        or correlated.sequence_number != sequence
+        or correlated.message_bytes != expected_bytes
+    ):
         return LiveVerificationResult(
             status=STATUS_MISMATCH,
             verified=False,
-            reason="Mirror timestamp correlation returned a different sequence number",
+            reason="Mirror timestamp correlation conflicts with the proof metadata or bytes",
             verified_at=None,
             topic_id=topic_id,
             sequence_number=sequence,
@@ -469,7 +486,7 @@ def reverify_public_proof(
         incident_id=record.incident_id,
         expected_payload_hash=record.payload_hash,
         incident=record.canonical_payload,
-        expected_envelope_bytes=canonical_json_bytes(record.envelope),
+        expected_envelope_bytes=expected_bytes,
         expected_consensus_timestamp=consensus,
     )
     if result.status == STATUS_VERIFIED:

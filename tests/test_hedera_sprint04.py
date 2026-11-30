@@ -395,7 +395,12 @@ class Sprint04Tests(unittest.TestCase):
             reason=None,
         )
         verifier.lookup_message_by_timestamp.return_value = SimpleNamespace(
-            found=True, sequence_number=proof.record.sequence_number, reason=None
+            found=True,
+            topic_id=proof.record.topic_id,
+            consensus_timestamp=proof.record.consensus_timestamp,
+            sequence_number=proof.record.sequence_number,
+            message_bytes=canonical_json_bytes(proof.record.envelope),
+            reason=None,
         )
         verifier.verify.return_value = SimpleNamespace(
             status=STATUS_VERIFIED,

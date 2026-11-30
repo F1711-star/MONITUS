@@ -140,7 +140,7 @@ The panel uses a credential-free, read-only adapter and a four-field exact query
 - when no exact record exists, the panel states “No exact provider record for this assessment” and keeps the assessment `not_published`;
 - Hedera does not prove clinical correctness or human authorization.
 
-A provider or network failure degrades to an explicit unavailable state; it never fabricates a transaction, timestamp, or verification. The selected incident remains investigable in the other sections.
+If an exact portable proof is available, use **Verify with Hedera Mirror Node (read-only)** for an independent check. **Refresh evidence lookup** only rereads local evidence. An indexing delay or unavailable Mirror Node cannot establish verification or clear an authoritative mismatch. The selected incident remains investigable in the other sections.
 
 Offline preparation can be repeated safely:
 

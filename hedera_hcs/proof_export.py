@@ -17,34 +17,30 @@ from typing import Any, Mapping
 
 from .canonical import canonical_incident, canonical_json_bytes, sha256_hex
 from .evidence import (
-    EVIDENCE_RECORD_SCHEMA_VERSION,
+    DEFAULT_MIRROR_NODE_URL,
     PROVENANCE_CAPTURED_HISTORICAL,
     PROVENANCE_LIVE,
     SOURCE_HEDERA_TESTNET,
     STATUS_VERIFIED,
     EvidenceContractError,
     EvidenceRecord,
-    default_mirror_node_url,
     validate_public_url,
 )
 from .mirror import MirrorNodeVerifier, mirror_transaction_id
 from .persistence import EvidenceStore, EvidenceStoreError
 from .portable import (
+    COMMAND_CENTER_PROOF_PATH,
     DEFAULT_PROOF_PATH,
     PROOF_SCHEMA_VERSION,
+    PublicProof,
     PublicProofError,
+    SECRET_KEY_PATTERN,
     load_public_proof,
 )
-from .query import EvidenceQuery, EvidenceQueryError
 
 APPROVED_NETWORK = "testnet"
 APPROVED_TOPIC_ID = "0.0.11662667"
-FUTURE_COMMAND_CENTER_PROOF_PATH = (
-    Path(__file__).resolve().parent.parent
-    / "docs"
-    / "evidence"
-    / "hedera-command-center-proof.json"
-)
+FUTURE_COMMAND_CENTER_PROOF_PATH = COMMAND_CENTER_PROOF_PATH
 
 # The export uses only these record fields. Everything else is derived or
 # explicitly labeled as unavailable.
@@ -111,7 +107,6 @@ def _validated_urls(*values: Any) -> list[str]:
 
 def _default_verified_urls(topic_id: str, mirror_tx_id: str, sequence: int, consensus: str) -> list[str]:
     return [
-        f"https://testnet.mirrornode.hedera.com/api/v1/topics/{topic_id}",
         f"https://testnet.mirrornode.hedera.com/api/v1/transactions/{mirror_tx_id}",
         f"https://testnet.mirrornode.hedera.com/api/v1/topics/{topic_id}/messages/{sequence}",
         (
@@ -128,26 +123,16 @@ def _select_record(
     payload_hash: str,
 ) -> EvidenceRecord:
     # Raw check before deserialization to catch secret-like or unexpected fields.
-    try:
-        with store._lock:  # noqa: SLF001 - read-only safety check
-            raw_records = store._load_unlocked().get("records", [])  # noqa: SLF001
-    except Exception:
-        raw_records = []
+    with store._lock:  # noqa: SLF001 - read-only safety check
+        raw_records = store._load_unlocked()["records"]  # noqa: SLF001
+        record = store.get_exact(incident_id, payload_hash)
     for raw in raw_records:
-        if not isinstance(raw, dict):
-            continue
         if raw.get("incident_id") == incident_id and raw.get("payload_hash") == payload_hash:
-            from .portable import SECRET_KEY_PATTERN  # local import to avoid cycle
             if any(isinstance(k, str) and SECRET_KEY_PATTERN.search(k) for k in raw):
                 raise ProofExportError("Persisted record contains forbidden secret-like fields")
             unknown = set(raw) - _SANITIZED_RECORD_FIELDS
             if unknown:
-                raise ProofExportError(
-                    "Persisted record contains unexpected fields; refusing unsafe export: "
-                    + ", ".join(sorted(unknown))
-                )
-            break
-    record = store.get_exact(incident_id, payload_hash)
+                raise ProofExportError("Persisted record contains unexpected fields")
     if record is None:
         raise ProofExportError(
             "No persisted evidence record matches the exact incident_id and payload_hash"
@@ -212,7 +197,7 @@ def _authoritative_verification(
     *,
     verifier: MirrorNodeVerifier | None,
 ) -> dict[str, Any]:
-    checker = verifier or MirrorNodeVerifier()
+    checker = verifier or MirrorNodeVerifier(DEFAULT_MIRROR_NODE_URL)
     tx_id = _require_text(record.transaction_id, "transaction_id")
     topic_id = _require_text(record.topic_id, "topic_id")
     consensus = _require_text(record.consensus_timestamp, "consensus_timestamp")
@@ -263,7 +248,6 @@ def _authoritative_verification(
     return {
         "lookup": lookup,
         "correlated": correlated,
-        "verify_result": verify_result,
         "verified_at": verified_at,
     }
 
@@ -311,7 +295,6 @@ def build_portable_proof_document(
     verification = _authoritative_verification(record, verifier=verifier)
     lookup = verification["lookup"]
     correlated = verification["correlated"]
-    verify_result = verification["verify_result"]
     verified_at = verification["verified_at"]
 
     tx_id = _require_text(record.transaction_id, "transaction_id")
@@ -324,10 +307,7 @@ def build_portable_proof_document(
     envelope_bytes = canonical_json_bytes(record.envelope)
     envelope_sha = sha256_hex(envelope_bytes)
 
-    urls = _validated_urls(
-        record.mirror_node_url,
-        *_default_verified_urls(topic_id, mirror_tx, sequence, consensus),
-    )
+    urls = _validated_urls(*_default_verified_urls(topic_id, mirror_tx, sequence, consensus))
     if not any(mirror_tx in url for url in urls):
         raise ProofExportError("No verified transaction Mirror URL is present")
 
@@ -336,7 +316,7 @@ def build_portable_proof_document(
         "memo": None,
         "created_timestamp": None,
         "creation_transaction_id": None,
-        "deleted": False,
+        "deleted": None,
         "admin_key_present": None,
         "submit_key_present": None,
         "publisher_scope": "Not included in sanitized export; verify topic keys via Mirror Node if needed.",
@@ -357,7 +337,7 @@ def build_portable_proof_document(
     topic_doc["topic_id"] = topic_id
 
     account_doc = {
-        "account_id": tx_id.split("@", 1)[0],
+        "account_id": mirror_tx.split("-", 1)[0],
         "balance_hbars": None,
         "balance_source": "not_included_in_sanitized_export",
         "writes_executed": False,
@@ -375,6 +355,7 @@ def build_portable_proof_document(
         "This sanitized proof excludes credentials and private evidence-store contents.",
     ]
 
+    retrieved_digest = sha256_hex(correlated.message_bytes)
     document = {
         "schema_version": PROOF_SCHEMA_VERSION,
         "network": expected_network,
@@ -395,10 +376,8 @@ def build_portable_proof_document(
             "consensus_timestamp": consensus,
             "payload_hash": record.payload_hash,
             "envelope_sha256": envelope_sha,
-            "submitted_bytes_sha256": record.submitted_bytes_sha256 or envelope_sha,
-            "retrieved_bytes_sha256": verify_result.retrieved_bytes_sha256
-            if hasattr(verify_result, "retrieved_bytes_sha256")
-            else envelope_sha,
+            "submitted_bytes_sha256": record.submitted_bytes_sha256 or retrieved_digest,
+            "retrieved_bytes_sha256": retrieved_digest,
             "canonical_payload": material.payload,
             "hcs_envelope": dict(record.envelope),
         },
@@ -418,13 +397,8 @@ def build_portable_proof_document(
                 "sequence_number": correlated.sequence_number,
                 "retrieved_bytes_match_local_envelope": correlated.message_bytes == envelope_bytes,
             },
-            "receipt_recovery": {
-                "performed": True,
-                "new_transaction_generated": False,
-                "status": STATUS_VERIFIED,
-            },
-            "fresh_process_reverification": {
-                "performed": True,
+            "message_sequence_verification": {
+                "sequence_number": sequence,
                 "status": STATUS_VERIFIED,
             },
             "tamper_demo": {
@@ -437,14 +411,6 @@ def build_portable_proof_document(
         },
         "scope_limits": limits,
     }
-
-    # Compatibility fields expected by the current portable loader.
-    retrieved_digest = sha256_hex(correlated.message_bytes)
-    document["evidence"]["retrieved_bytes_sha256"] = retrieved_digest
-    document["evidence"]["submitted_bytes_sha256"] = (
-        record.submitted_bytes_sha256 or retrieved_digest
-    )
-    document["evidence"]["envelope_sha256"] = envelope_sha
 
     # Validate before returning/writing.
     _validate_export_document(document)
@@ -499,6 +465,8 @@ def export_portable_proof(
         raise ProofExportError(str(exc)) from exc
 
     out = Path(output_path)
+    if out.resolve() == DEFAULT_PROOF_PATH.resolve():
+        raise ProofExportError("Refusing to replace the bundled historical proof")
     if out.exists():
         if not allow_overwrite:
             raise ProofExportError(f"Output already exists: {out}")
@@ -506,7 +474,7 @@ def export_portable_proof(
             existing = load_public_proof(out)
         except Exception:
             existing = None
-        if existing is not None and existing.record.verification_status == STATUS_VERIFIED:
+        if existing is not None:
             raise ProofExportError(
                 "Refusing to overwrite an existing verified portable proof without explicit safe replacement"
             )
@@ -533,13 +501,15 @@ def export_portable_proof(
             handle.write("\n")
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp_name, out)
-    except OSError as exc:
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass
+        if allow_overwrite:
+            os.replace(tmp_name, out)
+        else:
+            # Publish without replacing a file created while verification ran.
+            os.link(tmp_name, out)
+    except (OSError, ValueError, TypeError) as exc:
         raise ProofExportError(f"Cannot write proof export: {exc}") from exc
+    finally:
+        Path(tmp_name).unlink(missing_ok=True)
 
     # Post-write validation: ensure the file is loadable.
     proof = load_public_proof(out, trust_captured_verification=True)

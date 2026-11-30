@@ -5,7 +5,7 @@ This document describes the read-only Hedera integrity demonstration and the san
 ## Scope and safety
 
 - Hedera testnet only. No mainnet, no wallet creation, no contract, no new topic, no HCS publication.
-- The exporter and jury demo are read-only. They perform Mirror Node REST queries and local hash computation only.
+- Both tools use read-only Mirror Node REST queries and local hash computation. The exporter also writes the requested local JSON output.
 - No credentials are required for verification or tamper comparison.
 - The exported artifact is sanitized: it contains only public proof fields required by `monitus.hedera.testnet.proof.v1`. It excludes `.env`, private keys, evidence-store internals, and patient-level data.
 - Hedera proves integrity, ordering, and timestamp of the anchored hash. It does **not** prove clinical accuracy, outbreak confirmation, hospital-record correctness, or hospital-level signing.
@@ -95,6 +95,9 @@ Required top-level fields: `schema_version`, `network`, `status`, `data_classifi
 Required evidence fields: `incident_id`, `evidence_version`, `source`, `verification_status`, `transaction_id`, `mirror_transaction_id`, `topic_id`, `sequence_number`, `consensus_timestamp`, `payload_hash`, `envelope_sha256`, `submitted_bytes_sha256`, `retrieved_bytes_sha256`, `canonical_payload`, `hcs_envelope`.
 
 The loader accepts v1/v2 canonical payloads as supported by `hedera_hcs.canonical`.
+New exports record the actual `message_sequence_verification` and the three
+queried Mirror Node endpoints. The loader also accepts the legacy historical
+receipt-recovery and fresh-process fields.
 
 ## Credential-free independent verification
 
@@ -161,8 +164,7 @@ Compatibility notes:
 
 - Exported file is loadable by `load_public_proof`; external import defaults to `pending/unverified_import`.
 - Successful live authentication requires explicit read-only reverification (`reverify_public_proof` / service verification path). Exporting a file does **not** automatically make the dashboard show it as verified unless the consuming provider performs live verification.
-- If the consuming provider only loads the file without live reverify, it will remain pending/unverified until reverified.
-- No changes were made to `hedera_hcs/portable.py`, `hedera_hcs/service.py`, or `demo/evidence_adapter.py` on this handoff branch to avoid overwriting CHAHD-06A.
+- On the final candidate, **Verify with Hedera Mirror Node (read-only)** runs the explicit check for the exact portable proof. **Refresh evidence lookup** stays local. A mismatch remains visible if the next check is inconclusive.
 
 ## Future publication and recovery commands (NOT EXECUTED)
 
@@ -215,5 +217,5 @@ Durable store: `/home/firas/2 FIRAS/ISIMM/Projects/MONITUS/.worktrees/hedera-hcs
 - Export requires an already verified genuine record; it cannot create one.
 - Live verification depends on Mirror Node availability; temporary outage is reported as inconclusive, not a mismatch.
 - EvidenceRecord RLock coordinates threads in one Python process; it is **not** a cross-process/distributed lock.
-- Default provider discovery for the future command-center proof is a CHAHD-06A/candidate concern; this handoff does not modify dashboard/provider wiring.
+- Without a genuine exact Command Center proof, the reference assessment remains `not_published`.
 - No hospital-level signing is claimed unless explicitly implemented.

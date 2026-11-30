@@ -21,7 +21,7 @@ import base64
 import html
 import sys
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, MutableMapping
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
@@ -171,7 +171,7 @@ EVIDENCE_STATE_META = {
         "label": "Hedera integration pending",
         "tone": "info",
         "detail": (
-            "No exact-query evidence provider is connected. No transaction ID, "
+            "No exact evidence record was found. No transaction ID, "
             "consensus time or verification result is shown."
         ),
     },
@@ -1134,7 +1134,7 @@ def set_evidence_provider(
     _evidence_provider = provider
 
 
-def ensure_default_evidence_provider() -> None:
+def ensure_default_evidence_provider(state: Optional[MutableMapping] = None) -> None:
     """Attach the real credential-free provider when no test provider is set.
 
     Construction is lazy so importing the dashboard has no external side
@@ -1145,10 +1145,14 @@ def ensure_default_evidence_provider() -> None:
     if _evidence_provider is not None:
         return
     try:
-        provider = ReadOnlyHederaEvidenceProvider()
+        provider = state.get("mu_evidence_provider") if state is not None else None
+        if provider is None:
+            provider = ReadOnlyHederaEvidenceProvider()
+            if state is not None:
+                state["mu_evidence_provider"] = provider
     except Exception:
         return
-    _evidence_provider = provider.lookup_query
+    _evidence_provider = provider
 
 
 def hedera_evidence_for_assessment(
@@ -1161,12 +1165,15 @@ def hedera_evidence_for_assessment(
     query = build_evidence_query(assessment, scenario=scenario)
     if _evidence_provider is None:
         return None
-    if refresh:
-        provider_refresh = getattr(_evidence_provider, "refresh", None)
-        if callable(provider_refresh):
-            provider_refresh()
     try:
-        raw = _evidence_provider(query)
+        if isinstance(_evidence_provider, ReadOnlyHederaEvidenceProvider):
+            raw = _evidence_provider.lookup_query(query, refresh=refresh)
+        else:
+            if refresh:
+                provider_refresh = getattr(_evidence_provider, "refresh", None)
+                if callable(provider_refresh):
+                    provider_refresh()
+            raw = _evidence_provider(query)
     except Exception as exc:
         return {
             "schema_version": EVIDENCE_RECORD_SCHEMA_VERSION,
@@ -1862,6 +1869,10 @@ def render_evidence_audit(data: Dict, scenario: str) -> None:
         st.caption(f"Canonical incident identity: {query.incident_id}")
     refresh = st.button("Refresh evidence lookup")
     raw = hedera_evidence_for_assessment(selected, scenario, refresh=refresh)
+    provider = _evidence_provider
+    if isinstance(provider, ReadOnlyHederaEvidenceProvider) and provider.can_reverify(query, raw):
+        if st.button("Verify with Hedera Mirror Node (read-only)"):
+            raw = provider.reverify(query)
     evidence = normalize_evidence(raw, query)
     state = evidence["state"] if evidence is not None else "missing"
     meta = EVIDENCE_STATE_META[state]
@@ -2029,7 +2040,7 @@ def main() -> None:
     )
     apply_pending_navigation()
     inject_styles()
-    ensure_default_evidence_provider()
+    ensure_default_evidence_provider(st.session_state)
 
     section, scenario = render_sidebar()
     if st.session_state.get("mu_last_scenario") != scenario:

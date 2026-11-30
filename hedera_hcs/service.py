@@ -6,7 +6,10 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
-from typing import Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping
+
+if TYPE_CHECKING:
+    from .portable import PublicProof
 
 from .canonical import (
     CanonicalEvidence,
@@ -578,6 +581,14 @@ class HCSEvidenceService:
             ):
                 return self._public_record(stored)
 
+        proof = self.get_matching_public_proof(query)
+        return proof.record.to_public_record() if proof is not None else None
+
+    def get_matching_public_proof(self, query: EvidenceQuery) -> PublicProof | None:
+        """Load the exact portable proof without consulting the store or network."""
+        if not isinstance(query, EvidenceQuery):
+            raise EvidenceQueryError("get_matching_public_proof requires an EvidenceQuery")
+
         from . import portable
 
         for path in portable.candidate_proof_paths(self.proof_path):
@@ -590,7 +601,7 @@ class HCSEvidenceService:
             ):
                 continue
             if proof.query == query:
-                return proof.record.to_public_record()
+                return proof
         return None
 
     def import_public_proof(

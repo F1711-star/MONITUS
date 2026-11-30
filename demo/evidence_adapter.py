@@ -5,7 +5,8 @@
 This module is the only dashboard-side bridge to FIRAS's shared Hedera
 implementation. It uses the real canonicalization, identity derivation and
 exact ``EvidenceQuery`` lookup. It never imports publication operations, loads
-credentials, contacts a network or writes a local store.
+credentials or writes a local store. Only an explicit reverification request
+contacts the public testnet Mirror Node.
 
 No historical proof is hardcoded here. The bundled public proof is reached only
 through ``HCSEvidenceService.get_matching_evidence`` when its four query fields
@@ -39,7 +40,9 @@ from hedera_hcs.evidence import (
     STATUS_SUBMITTED,
     STATUS_VERIFIED,
     VERIFICATION_STATUSES,
+    sanitize_text,
 )
+from hedera_hcs.portable import reverify_public_proof
 from hedera_hcs.query import EvidenceQuery, build_evidence_query
 from hedera_hcs.service import HCSEvidenceService
 
@@ -105,6 +108,10 @@ VERIFIED_REQUIRED_METADATA = (
 
 SUBMITTED_REQUIRED_METADATA = ("transaction_id", "topic_id", "sequence_number")
 
+
+def _anchor(record: Mapping[str, Any]) -> tuple:
+    return tuple(record.get(field) for field in VERIFIED_REQUIRED_METADATA)
+
 PROVENANCE_NOTES = {
     PROVENANCE_CAPTURED_HISTORICAL: (
         "Captured historical verification only. This is not a fresh Mirror Node check."
@@ -145,19 +152,55 @@ class ReadOnlyHederaEvidenceProvider:
         if network != EXPECTED_NETWORK:
             raise ValueError("only the testnet evidence network is supported")
         # Constructed on demand, never at module import time. The default
-        # service only reads; it does not load credentials until a write or
-        # live verifier is requested, which this adapter never does.
+        # adapter uses the separate portable verifier, not the signing service.
         self.service = service if service is not None else HCSEvidenceService()
         self.network = network
         self._cache: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+        self._checks: dict[EvidenceQuery, dict[str, Any]] = {}
 
     def build_query(self, assessment: Mapping[str, Any], scenario: str) -> EvidenceQuery:
         """Derive the exact query from the real assessment and scenario."""
         return build_evidence_query(assessment, scenario=scenario)
 
     def refresh(self) -> None:
-        """Discard all cached read-only provider responses."""
+        """Discard lookup cache while retaining explicit check outcomes."""
         self._cache.clear()
+
+    def can_reverify(self, query: EvidenceQuery, raw: Optional[dict[str, Any]]) -> bool:
+        """Offer the live check only for the exact portable record on screen."""
+        if not isinstance(raw, Mapping) or raw.get("canonical_schema_version") != INCIDENT_V2_SCHEMA_VERSION:
+            return False
+        proof = self.service.get_matching_public_proof(query)
+        return proof is not None and _anchor(proof.to_public_dict()) == _anchor(raw)
+
+    def reverify(self, query: EvidenceQuery) -> Optional[dict[str, Any]]:
+        """Check the current exact portable proof and retain its session result."""
+        raw = self.lookup_query(query, refresh=True)
+        proof = self.service.get_matching_public_proof(query)
+        if proof is None or not raw or raw.get("canonical_schema_version") != INCIDENT_V2_SCHEMA_VERSION:
+            return raw
+        checked = proof.to_public_dict()
+        if _anchor(checked) != _anchor(raw):
+            return raw
+        try:
+            live = reverify_public_proof(proof)
+            status, provenance = live.status, live.provenance
+            verified_at, reason = live.verified_at, live.reason
+        except Exception as exc:
+            status, provenance = STATUS_FAILED, PROVENANCE_LIVE_UNVERIFIED
+            verified_at, reason = None, f"Mirror Node check failed: {type(exc).__name__}"
+
+        # An inconclusive retry cannot erase a known authoritative conflict.
+        if raw["verification_status"] == STATUS_MISMATCH and status != STATUS_VERIFIED:
+            return raw
+        checked.update(
+            verification_status=status,
+            verification_provenance=provenance,
+            verified_at=verified_at,
+            last_error=sanitize_text(reason),
+        )
+        self._checks[query] = checked
+        return self.lookup_query(query, refresh=True)
 
     def lookup_query(
         self,
@@ -174,7 +217,8 @@ class ReadOnlyHederaEvidenceProvider:
         )
         if refresh:
             self._cache.pop(key, None)
-        if key in self._cache:
+        checked = self._checks.get(query)
+        if checked is None and key in self._cache:
             return dict(self._cache[key])
 
         try:
@@ -191,8 +235,20 @@ class ReadOnlyHederaEvidenceProvider:
             raw = record.to_dict()
         else:
             raw = dict(record)
+        if checked is not None:
+            if _anchor(raw) == _anchor(checked):
+                if checked["verification_status"] == STATUS_MISMATCH:
+                    return dict(checked)
+                if raw["verification_status"] == STATUS_MISMATCH:
+                    self._checks.pop(query, None)
+                    return dict(raw)
+                if self.can_reverify(query, raw):
+                    return dict(checked)
+            self._checks.pop(query, None)
         self._cache[key] = dict(raw)
         return dict(raw)
+
+    __call__ = lookup_query
 
     def lookup(
         self,
