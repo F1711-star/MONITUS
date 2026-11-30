@@ -1184,3 +1184,39 @@ Objectif : inclure l'implémentation fédérée comme module expérimental isol�
 - Navigateur local : cinq sections visibles, comparaison des trois scénarios, preuve absente indiquée honnêtement pour le 18 mars, contexte transmis à la coordination humaine simulée, aucune erreur de console et aucun débordement horizontal observé sur l'aperçu. La vérification de la preuve cible a été testée avec des réponses simulées ; aucun véritable fichier de preuve Command Center n'existe.
 - Pendant la reprise, le Python système n'avait pas `pandas` ; les vérifications ont repris avec l'environnement virtuel existant. Les premiers scripts temporaires ont aussi révélé une mauvaise méthode de conversion publique et une réponse simulée incomplète ; les contrôles finaux ont réussi.
 - Recommandation : ratification technique conjointe du contrat proposé, séparée d'une éventuelle autorisation HCS unique. La livraison GitHub concerne uniquement la branche candidate et ses fichiers versionnés. Aucun accès aux clés, aucune écriture blockchain, aucune modification des branches protégées, aucune PR et aucune attribution de licence.
+
+## 2026-11-30 — FIRAS-06 : publication HCS contrôlée, vérification indépendante, preuve portable et livraison GitHub
+
+### 1) Contexte et autorisation
+- Session exécutée sur `handoff/firas-final-proof` (worktree `/home/firas/2 FIRAS/ISIMM/Projects/MONITUS/.worktrees/firas-final-proof`) depuis le commit exact approuvé `067ac0be495856e34ca6265a4151c4aa99155955` (`integration/monitus-final-candidate`).
+- Ratification conjointe du contrat `docs/HEDERA_EVIDENCE_CONTRACT.md` et autorisation explicite reçues dans la conversation pour **au plus un** message HCS assessment-spécifique, avec paramètres exacts : testnet, opérateur `0.0.10621505`, topic existant `0.0.11662667`, incident `INC-62910CA8065DE496CA113941`, payload `5ec620d017e42d3f39e7b2e64740ec8dd8b15480b723f4a1d848710476a66617`, envelope `69901a966aceb8746703c51bff47b67671206ef3371db03742fe1b80f757e2bf`.
+- Aucune autre écriture blockchain autorisée. Aucun nouveau topic, wallet, contrat, mainnet, donnée patient, secret exposé, retry aveugle, ni modification de canonicalisation/détection/datasets/dashboard/branches protégées.
+
+### 2) Contrôles immédiats avant publication
+- HEAD/remote/clean confirmés sur `067ac0be495856e34ca6265a4151c4aa99155955`. Les 4 valeurs de référence reproduites (snapshot `417925330aced3810ee5c7772e954dabd3da02b90138a506436e6160f35c50ac`, incident/payload/envelope ci-dessus).
+- Dry-run guard : `mode=dry_run`, `published=false`, `status=not_published`, `guard=expected_hashes_match`.
+- SDK validé : `/home/firas/2 FIRAS/ISIMM/Projects/MONITUS/.worktrees/hedera-hcs/.venv/bin/python` (Python 3.13.7), `hiero-sdk-python 0.3.0`, parsing ECDSA OK, clé publique dérivée compatible avec compte/topic (`029d298e91d833266473f55c3be669ccbbc50cb4f37a5206b6fd67ea6546119fb9`).
+- Compte `0.0.10621505` existant (999.41120246 HBAR), topic `0.0.11662667` existant/non supprimé/submit key compatible. Aucun publisher actif détecté.
+- Inspection Mirror Node complète (HTTP 200, 1 page, seq `[1]` historique uniquement) : classification A, 0 match cible. Store durable cible absent avant publication ; aucun tentative locale non résolue.
+
+### 3) Publication contrôlée (une seule opération)
+- Commande exécutée une fois : `scripts/hedera_command_center_publication.py --store /home/firas/2 FIRAS/ISIMM/Projects/MONITUS/.worktrees/hedera-hcs/data/hedera/evidence-command-center.json publish --allow-testnet-publish`.
+- Résultat réel : tx `0.0.10621505@1796070315.251350641`, Mirror tx `0.0.10621505-1796070315-251350641`, topic `0.0.11662667`, seq `2`, consensus `1796070323.221649126`, résultat autoritatif `SUCCESS` / `CONSENSUSSUBMITMESSAGE`.
+- Submitted/retrieved envelope SHA-256 identiques : `69901a966aceb8746703c51bff47b67671206ef3371db03742fe1b80f757e2bf`. Payload vérifié : `5ec620d017e42d3f39e7b2e64740ec8dd8b15480b723f4a1d848710476a66617`.
+
+### 4) Vérification indépendante et preuve portable
+- Vérification read-only (`scripts/hedera_hcs_demo.py ... verify`) : `verification_status=verified`, `verification_provenance=live_reverification`, corrélation transaction/message confirmée, bytes récupérés égaux à l'envelope attendu.
+- Export après vérification : `docs/evidence/hedera-command-center-proof.json` (schema `monitus.hedera.testnet.proof.v1`), SHA-256 `391eae8008ea3fd5cae0e5c31582c993125d30b32f65c8a9261785f567f35a01`. Aucun écrasement de preuve vérifiée. Revue sécurité : aucun secret, aucun chemin privé inutile, aucune donnée patient.
+- Re-vérification fresh-process sans credentials : `scripts/hedera_jury_demo.py --proof docs/evidence/hedera-command-center-proof.json` => `live_verification verified=true`, `provenance=live_reverification`, transaction lookup SUCCESS, bytes match.
+
+### 5) Démo tamper (copie jetable, 0 écriture blockchain)
+- Champ modifié : `explanation` (ajout suffixe `[SYNTHETIC JURY TAMPER DEMO - NOT PUBLISHED]` en mémoire uniquement).
+- Original/anchored hash : `5ec620d017e42d3f39e7b2e64740ec8dd8b15480b723f4a1d848710476a66617` => `MATCH`.
+- Modified hash : `a4b1737adf001a8e83491a14b57747488df4ceab999a2608dbfec936dfdf151f` => `MISMATCH`.
+- Preuve originale inchangée, 0 transaction blockchain supplémentaire.
+
+### 6) Tests, préservation et livraison
+- Tests ciblés export/discovery : 31 OK. Régression Hedera : 194 tests, 193 réussis, 0 échec, 0 erreur, 1 skip intentionnel. Régression complète : 486 tests, 485 réussis, 0 échec, 0 erreur, 1 skip intentionnel.
+- Preuve historique préservée byte-for-byte : `docs/evidence/hedera-testnet-proof.json` SHA-256 `34910c1377a4290c5ff9c00f9293eac6492f084f48190a680e3bfcb72b74ad23`.
+- Fichiers livrés sur `handoff/firas-final-proof` : preuve command-center, rapport factuel de publication, et mise à jour LEARNED. Aucune modification de code applicatif, canonicalisation, détection, datasets, dashboard, ou branches protégées.
+- Aucune erreur rencontrée pendant la publication contrôlée, la vérification indépendante, l'export, la démo tamper et les régressions finales.
