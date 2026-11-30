@@ -78,7 +78,7 @@ The first Plotly chart render can be slower than later interactions. Before pres
 1. Open the URL and wait for the Command Center header and first chart to finish rendering.
 2. Click through all five sections: **Overview**, **Hospital Network**, **Incident Center**, **Evidence & Audit**, **Response Coordination**.
 3. Select each scenario once: **Normal baseline**, **Regional outbreak**, **Reporting error**.
-4. Return to **Regional outbreak** → **Overview** and leave the tab open during the demonstration.
+4. Return to **Regional outbreak** → **Overview** and leave the tab open during the demonstration. **Appearance** in the sidebar defaults to **Dark**; switch to **Light** during the jury demo to show the same scenario and investigation context, then switch back if preferred.
 
 This is a presentation warm-up only; no application change is required.
 
@@ -137,7 +137,7 @@ The panel uses a credential-free, read-only adapter and a four-field exact query
 - `PROPOSED · pending joint ratification` is the contract status;
 - a matching record is shown only when all four fields match;
 - provenance text distinguishes captured historical, live, offline prepared, unavailable, and mismatch states;
-- when no exact record exists, the panel states “No exact provider record for this assessment” and keeps the assessment `not_published`;
+- when no exact record exists, the panel states “No exact provider record for this assessment”; the local view cannot establish publication status;
 - Hedera does not prove clinical correctness or human authorization.
 
 If an exact portable proof is available, use **Verify with Hedera Mirror Node (read-only)** for an independent check. **Refresh evidence lookup** only rereads local evidence. An indexing delay or unavailable Mirror Node cannot establish verification or clear an authoritative mismatch. The selected incident remains investigable in the other sections.

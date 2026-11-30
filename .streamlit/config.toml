@@ -1,12 +1,15 @@
-# Streamlit-native theme for the MONITUS Command Center.
-# These values mirror the design tokens in demo/dashboard.py so native
-# widgets, tables and tooltips cannot disagree with the custom HTML cards.
+# Native bootstrap palette. The in-app selector applies session-scoped CSS,
+# Plotly colors and grid cell styling without mutating Streamlit configuration.
 
 [theme]
-primaryColor = "#8A00FF"
-backgroundColor = "#080511"
-secondaryBackgroundColor = "#140A24"
-textColor = "#F5EEFF"
+base = "dark"
+primaryColor = "#00E5FF"
+backgroundColor = "#0B1A30"
+secondaryBackgroundColor = "#374151"
+textColor = "#FFFFFF"
+linkColor = "#00E5FF"
+borderColor = "#374151"
+dataframeHeaderBackgroundColor = "#004C87"
 font = "sans serif"
 
 [browser]

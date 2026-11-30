@@ -37,6 +37,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from ai_service.anomaly_detector import AnomalyDetector
 from ai_service.regional_detector import RegionalDetector
 from ai_service.alert_verifier import AlertVerifier
+from demo.theme import DEFAULT_THEME, GREEN, HEDERA, THEMES, stylesheet
 from hedera_hcs.query import EvidenceQuery, build_evidence_query
 from demo.evidence_adapter import (
     EXPECTED_NETWORK,
@@ -98,37 +99,6 @@ MIN_SUPPORTING_HOSPITALS = 2
 PERSISTENCE_DAYS = 2
 PERSISTENCE_WINDOW = 3
 INDICATOR_LABEL = "Respiratory cases (synthetic aggregate)"
-
-# Central design tokens. Streamlit's own theme (config.toml) uses the same
-# values so native widgets, tables and custom cards cannot disagree.
-# Legacy key names are retained for compatibility; their values now carry the
-# approved dark neon palette.
-BRAND = {
-    "app_bg": "#080511",
-    "surface": "#140A24",
-    "panel": "#2A0D45",
-    "plot_bg": "#0E061A",
-    "text": "#F5EEFF",
-    "muted": "#C9B8D9",
-    "muted_text": "#9B8AAA",
-    "plum": "#140A24",
-    "violet": "#8A00FF",
-    "purple": "#A100FF",
-    "magenta": "#D100B8",
-    "pink": "#FF3ACD",
-    "blue": "#2D7DFF",
-    "success": "#37E0B5",
-    "review": "#FF3ACD",
-    "elevated": "#D100B8",
-    "line": "rgba(255, 255, 255, 0.10)",
-    "cyan_text": "#D8C7FF",
-    "amber_text": "#FF9CE8",
-    "red_text": "#FF8BE3",
-    "green_text": "#7BF0CF",
-    # Backward-compatible aliases used by imports and the native-theme test.
-    "navy": "#140A24",
-    "cyan": "#8A00FF",
-}
 
 STATUS_META = {
     "REGIONAL_SIGNAL_REQUIRES_REVIEW": {
@@ -252,99 +222,6 @@ NETWORK_POSITIONS = {
     "HOSP_SOU": (1.0, 0.85),
     "HOSP_SFX": (1.0, 0.15),
 }
-
-SHARED_CSS = """
-[data-testid="stAppViewContainer"] {
-  background-color: var(--mu-bg);
-  background-image:
-    radial-gradient(ellipse 60% 42% at 6% -6%, rgba(138, 0, 255, 0.22), transparent 70%),
-    radial-gradient(ellipse 48% 36% at 96% 4%, rgba(255, 58, 205, 0.17), transparent 72%),
-    radial-gradient(ellipse 42% 30% at 72% 100%, rgba(45, 125, 255, 0.10), transparent 70%),
-    linear-gradient(180deg, #080511 0%, #140A24 58%, #080511 100%);
-  color: var(--mu-text);
-  font-family: "Avenir Next", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  overflow-x: hidden;
-}
-[data-testid="stAppViewContainer"]::before { content:""; position:fixed; left:-260px; top:-240px; width:680px; height:680px; border-radius:50%; background:radial-gradient(circle, rgba(138,0,255,0.20), transparent 68%); filter:blur(8px); pointer-events:none; z-index:0; }
-[data-testid="stAppViewContainer"]::after { content:""; position:fixed; right:-300px; top:160px; width:760px; height:760px; border-radius:50%; background:radial-gradient(circle, rgba(255,58,205,0.15), transparent 62%), radial-gradient(circle at 70% 30%, rgba(45,125,255,0.10), transparent 60%); filter:blur(10px); pointer-events:none; z-index:0; }
-[data-testid="stHeader"] { background: rgba(8, 5, 17, 0); }
-[data-testid="stDeployButton"] { display: none !important; }
-section[data-testid="stSidebar"] { position:relative; z-index:2; background:linear-gradient(180deg, rgba(20,10,36,0.98), rgba(8,5,17,0.98)); border-right:1px solid var(--mu-line); }
-section[data-testid="stSidebar"]::before { content:""; position:absolute; inset:0; background:radial-gradient(circle at 20% 0%, rgba(138,0,255,0.16), transparent 60%); pointer-events:none; }
-section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] { position:relative; z-index:1; color:var(--mu-text); }
-section[data-testid="stSidebar"] [data-testid="stRadio"] { position:relative; z-index:1; background:rgba(255,255,255,0.03); border:1px solid var(--mu-line); border-radius:14px; padding:6px; }
-section[data-testid="stSidebar"] [data-testid="stRadio"] label { border-radius:10px; padding:5px 9px; transition:background 140ms ease; }
-section[data-testid="stSidebar"] [data-testid="stRadio"] label:hover { background:rgba(138,0,255,0.12); }
-section[data-testid="stSidebar"] [data-testid="stRadio"] label:has(input:checked) { background:linear-gradient(90deg, rgba(138,0,255,0.28), rgba(255,58,205,0.12)); color:var(--mu-text); box-shadow:inset 2px 0 var(--mu-pink); }
-section[data-testid="stSidebar"] input[type="radio"] { accent-color:var(--mu-violet); }
-[data-testid="stMainBlockContainer"] { position:relative; z-index:1; padding:1rem 2rem 3rem 2rem; max-width:none; }
-[data-testid="stWidgetLabel"] label,
-[data-testid="stWidgetLabel"] p,
-div[data-testid="stSelectbox"] label,
-div[data-testid="stRadio"] label,
-div[data-testid="stCheckbox"] label { color: var(--mu-text) !important; font-size: 12px !important; font-weight: 600 !important; }
-div[data-testid="stSelectbox"] > div[data-baseweb="select"] { background:rgba(20,10,36,0.86); border:1px solid var(--mu-line); border-radius:10px; box-shadow:0 0 0 1px rgba(138,0,255,0.04), 0 8px 22px rgba(0,0,0,0.22); }
-div[data-testid="stSelectbox"] input { color: var(--mu-text) !important; }
-div[data-testid="stCheckbox"] { padding:2px 0; }
-div[data-testid="stCheckbox"] input { accent-color:var(--mu-violet) !important; }
-div[data-testid="stDataFrame"] { border:1px solid var(--mu-line); border-radius:12px; overflow:hidden; background:rgba(8,5,17,0.78); }
-div[data-testid="stMetric"] { background:linear-gradient(160deg, rgba(42,13,69,0.72), rgba(20,10,36,0.90)); border:1px solid var(--mu-line); border-radius:12px; padding:10px 14px; box-shadow:0 10px 26px rgba(0,0,0,0.24), inset 0 1px rgba(255,255,255,0.04); }
-div[data-testid="stMetricLabel"] { color:var(--mu-muted) !important; font-size:11px !important; }
-div[data-testid="stMetricValue"] { color:var(--mu-text) !important; }
-.mu-topbar { position:relative; isolation:isolate; display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:76px; padding:16px 22px; margin-bottom:18px; overflow:hidden; border:1px solid rgba(255,255,255,0.12); border-radius:18px; background:linear-gradient(135deg, #0B0618 0%, #2A0D45 35%, rgba(138,0,255,0.52) 70%, rgba(209,0,184,0.30) 100%); box-shadow:0 22px 60px rgba(0,0,0,0.42), 0 0 0 1px rgba(138,0,255,0.08), inset 0 1px rgba(255,255,255,0.06); }
-.mu-topbar::before { content:""; position:absolute; inset:0; z-index:-1; background-image:linear-gradient(rgba(255,255,255,0.045) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.045) 1px, transparent 1px); background-size:34px 34px; mask-image:linear-gradient(90deg, rgba(0,0,0,0.9), transparent 78%); opacity:0.65; }
-.mu-topbar::after { content:""; position:absolute; z-index:-1; right:-80px; top:-120px; width:340px; height:340px; border-radius:50%; background:radial-gradient(circle, rgba(255,58,205,0.20), rgba(138,0,255,0.10) 42%, transparent 70%); filter:blur(4px); }
-.mu-topbar-brand { display:flex; align-items:center; gap:10px; min-width:0; }
-.mu-topbar-mark { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; background:transparent; border:0; color:var(--mu-text); font-size:16px; font-weight:800; flex:0 0 auto; }
-.mu-topbar-mark img { width:30px; height:30px; object-fit:contain; display:block; }
-.mu-topbar-name { font-size:17px; font-weight:750; letter-spacing:1.8px; color:var(--mu-text); }
-.mu-topbar-title { font-size:12px; color:var(--mu-cyan_text); letter-spacing:0.5px; white-space:nowrap; }
-.mu-topbar-meta { display:flex; gap:7px; flex-wrap:wrap; justify-content:flex-end; }
-.mu-section { display:flex; align-items:center; gap:9px; font-size:12px; letter-spacing:0.6px; text-transform:none; color:var(--mu-cyan_text); font-weight:650; margin:14px 0 10px 0; }
-.mu-section::before { content:""; width:18px; height:3px; border-radius:3px; background:linear-gradient(90deg, var(--mu-violet), var(--mu-pink)); box-shadow:0 0 12px rgba(138,0,255,0.6); }
-.mu-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:14px; margin:8px 0 18px 0; }
-.mu-workflow { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:14px; margin:8px 0 18px 0; }
-.mu-card { position:relative; background:linear-gradient(160deg, rgba(42,13,69,0.72), rgba(20,10,36,0.90)); border:1px solid var(--mu-line); border-left:3px solid var(--mu-violet); border-radius:16px; padding:15px 17px; min-width:0; box-shadow:0 14px 34px rgba(0,0,0,0.28), inset 0 1px rgba(255,255,255,0.04); backdrop-filter:blur(8px); overflow:hidden; }
-.mu-workflow .mu-card::before { content:""; position:absolute; left:0; right:0; top:0; height:2px; background:linear-gradient(90deg, var(--mu-violet), var(--mu-pink)); box-shadow:0 0 14px rgba(255,58,205,0.35); }
-.mu-card.critical { border-left-color:var(--mu-pink); box-shadow:0 14px 34px rgba(0,0,0,0.28), 0 0 22px rgba(255,58,205,0.10); }
-.mu-card.warning { border-left-color:var(--mu-violet); }
-.mu-card.info { border-left-color:var(--mu-blue); }
-.mu-card.ok { border-left-color:var(--mu-success); }
-.mu-label { font-size:11px; text-transform:none; letter-spacing:0.3px; color:var(--mu-muted_text); font-weight:600; }
-.mu-value { font-size:26px; font-weight:700; color:var(--mu-text); line-height:1.2; margin:5px 0 2px 0; letter-spacing:-0.02em; }
-.mu-detail { font-size:11.5px; color:var(--mu-muted); line-height:1.45; }
-.mu-body { font-size:12.5px; color:var(--mu-text); line-height:1.55; }
-.mu-note { background:rgba(42,13,69,0.58); border:1px solid rgba(138,0,255,0.24); border-radius:12px; padding:11px 14px; font-size:12px; color:var(--mu-text); overflow-wrap:anywhere; box-shadow:inset 0 1px rgba(255,255,255,0.03); }
-.mu-note.alert { background:rgba(209,0,184,0.10); border-color:rgba(255,58,205,0.30); }
-.mu-note.amber { background:rgba(138,0,255,0.10); border-color:rgba(138,0,255,0.28); }
-.mu-badge { display:inline-block; padding:4px 10px; border-radius:999px; font-size:9.5px; font-weight:750; letter-spacing:0.7px; text-transform:uppercase; background:rgba(138,0,255,0.12); color:var(--mu-cyan_text); border:1px solid rgba(138,0,255,0.28); box-shadow:0 0 14px rgba(138,0,255,0.10); white-space:nowrap; }
-.mu-badge.warning { background:rgba(255,58,205,0.12); color:var(--mu-amber_text); border-color:rgba(255,58,205,0.30); }
-.mu-badge.critical { background:rgba(209,0,184,0.14); color:var(--mu-red_text); border-color:rgba(209,0,184,0.34); }
-.mu-badge.ok { background:rgba(55,224,181,0.10); color:var(--mu-green_text); border-color:rgba(55,224,181,0.24); }
-.mu-pill { display:inline-block; border-radius:999px; padding:3px 10px; font-size:10px; font-weight:750; letter-spacing:0.4px; text-transform:uppercase; }
-.mu-pill.critical { background:rgba(255,58,205,0.14); color:var(--mu-red_text); }
-.mu-pill.warning { background:rgba(138,0,255,0.14); color:var(--mu-cyan_text); }
-.mu-pill.info { background:rgba(45,125,255,0.14); color:var(--mu-cyan_text); }
-.mu-pill.ok { background:rgba(55,224,181,0.12); color:var(--mu-green_text); }
-.mu-table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:12px; }
-.mu-table th { text-align:left; color:var(--mu-muted_text); border-bottom:1px solid var(--mu-line); padding:7px 8px; font-size:10.5px; letter-spacing:0.5px; text-transform:none; }
-.mu-table td { border-bottom:1px solid var(--mu-line); padding:8px; color:var(--mu-text); overflow-wrap:anywhere; }
-.mu-fields { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:8px; }
-.mu-field { background:rgba(8,5,17,0.55); border:1px solid var(--mu-line); border-radius:10px; padding:9px 11px; overflow-wrap:anywhere; }
-.mu-field .mu-value { font-size:12px; margin:4px 0 0 0; }
-.mu-evidence { padding:1px; border-radius:17px; background:linear-gradient(135deg, #140A24 0%, #3B0F63 45%, #A100FF 75%, #FF3ACD 100%); box-shadow:0 18px 50px rgba(209,0,184,0.18); }
-.mu-evidence > .mu-card { border:0; border-radius:16px; background:linear-gradient(160deg, rgba(20,10,36,0.97), rgba(11,6,24,0.97)); box-shadow:none; }
-.mu-sidebar-brand { display:flex; align-items:center; min-height:64px; padding:2px 2px 10px; }
-.mu-full-logo { width:132px; height:auto; max-width:100%; display:block; object-fit:contain; filter:drop-shadow(0 6px 16px rgba(0,0,0,0.35)); }
-.mu-brand-name { font-size:19px; font-weight:800; letter-spacing:1.8px; color:var(--mu-text); }
-.mu-brand-sub { font-size:9.5px; letter-spacing:1.2px; text-transform:none; color:var(--mu-cyan_text); }
-.mu-brand-mark { width:32px; height:32px; background:transparent; color:var(--mu-text); font-size:17px; font-weight:800; display:flex; align-items:center; justify-content:center; }
-.mu-brand-mark img { width:32px; height:32px; object-fit:contain; display:block; }
-.mu-side-note { padding:9px; background:rgba(255,255,255,0.03); border:1px solid var(--mu-line); border-radius:10px; font-size:10.5px; color:var(--mu-muted_text); line-height:1.55; }
-@media (max-width: 1020px) { .mu-workflow { grid-template-columns:1fr; } .mu-topbar { flex-direction:column; align-items:flex-start; } .mu-topbar-meta { justify-content:flex-start; } }
-@media (max-width: 760px) { [data-testid="stMainBlockContainer"] { padding:0.5rem 0.8rem 2rem; } .mu-grid { grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); } .mu-full-logo { width:112px; } .mu-topbar { padding:14px 16px; } }
-"""
-
 
 # ---------------------------------------------------------------------------
 # Data layer: pure functions, reusable by tests and by the cached view layer.
@@ -811,42 +688,46 @@ def response_simulation_state(local: bool, network: bool) -> str:
     return "Awaiting simulated steps"
 
 
-def chart_layout(height: int = 340) -> Dict:
-    """Common Plotly layout: dark tokens, legible axes, no title/legend clash."""
+def chart_layout(height: int = 340, mode: str = DEFAULT_THEME) -> Dict:
+    """Common Plotly layout using the selected MONITUS palette."""
+    colors = THEMES[mode]
     return {
+        "template": "none",
         "height": height,
-        "margin": {"l": 8, "r": 12, "t": 34, "b": 54},
-        "paper_bgcolor": BRAND["app_bg"],
-        "plot_bgcolor": BRAND["plot_bg"],
+        "margin": {"l": 12, "r": 16, "t": 40, "b": 65},
+        "paper_bgcolor": colors["surface"],
+        "plot_bgcolor": colors["surface"],
         "font": {
-            "color": BRAND["text"],
+            "color": colors["text"],
             "size": 12,
             "family": "Arial, sans-serif",
         },
         "hoverlabel": {
-            "bgcolor": BRAND["panel"],
-            "bordercolor": BRAND["violet"],
-            "font": {"color": BRAND["text"], "size": 12},
+            "bgcolor": colors["surface"],
+            "bordercolor": colors["primary"],
+            "font": {"color": colors["text"], "size": 12},
         },
         "legend": {
             "orientation": "h",
-            "y": -0.24,
+            "y": -0.18,
             "x": 0,
-            "bgcolor": "rgba(0,0,0,0)",
-            "font": {"size": 11, "color": BRAND["text"]},
+            "bgcolor": colors["surface"],
+            "font": {"size": 11, "color": colors["text"]},
         },
     }
 
 
 def timeseries_figure(
-    frame: pd.DataFrame, hospital_id: str, city: str, show_baseline: bool = True
+    frame: pd.DataFrame, hospital_id: str, city: str, show_baseline: bool = True,
+    *, mode: str = DEFAULT_THEME,
 ) -> go.Figure:
     """Plot observed cases, rolling median and flagged anomalies."""
+    colors = THEMES[mode]
     fig = go.Figure()
 
     if frame.empty:
         fig.update_layout(
-            **chart_layout(340),
+            **chart_layout(340, mode),
             xaxis={"visible": False},
             yaxis={"visible": False},
             annotations=[
@@ -857,7 +738,7 @@ def timeseries_figure(
                     "xref": "paper",
                     "yref": "paper",
                     "showarrow": False,
-                    "font": {"size": 14, "color": BRAND["muted"]},
+                    "font": {"size": 14, "color": colors["muted"]},
                 }
             ],
         )
@@ -869,7 +750,7 @@ def timeseries_figure(
             y=frame["observed_cases"],
             mode="lines",
             name="Observed cases",
-            line={"color": BRAND["purple"], "width": 3},
+            line={"color": colors["observed"], "width": 3},
             hovertemplate="%{x|%d %b %Y}<br>Cases: %{y}<extra></extra>",
         )
     )
@@ -881,7 +762,7 @@ def timeseries_figure(
                 y=frame["baseline_median"],
                 mode="lines",
                 name="Rolling median",
-                line={"color": BRAND["muted"], "width": 2, "dash": "dot"},
+                line={"color": colors["baseline"], "width": 2, "dash": "dot"},
                 hovertemplate="%{x|%d %b %Y}<br>Median: %{y:.1f}<extra></extra>",
             )
         )
@@ -895,10 +776,10 @@ def timeseries_figure(
                 mode="markers",
                 name="Flagged anomaly",
                 marker={
-                    "color": BRAND["pink"],
+                    "color": HEDERA,
                     "size": 11,
                     "symbol": "diamond",
-                    "line": {"color": BRAND["plot_bg"], "width": 2},
+                    "line": {"color": colors["heading"], "width": 2},
                 },
                 customdata=flagged["anomaly_score"],
                 hovertemplate=(
@@ -909,40 +790,43 @@ def timeseries_figure(
         )
 
     fig.update_layout(
-        **chart_layout(360),
+        **chart_layout(360, mode),
         hovermode="x unified",
         title={
             "text": f"{city} · {hospital_id} — synthetic daily signals",
             "x": 0,
             "xanchor": "left",
             "y": 0.96,
-            "font": {"size": 12, "color": BRAND["muted"]},
+            "font": {"size": 13, "color": colors["heading"]},
         },
     )
     fig.update_xaxes(
+        automargin=True,
         showgrid=False,
-        linecolor=BRAND["line"],
-        tickfont={"color": BRAND["text"], "size": 11},
+        linecolor=colors["grid"],
+        tickfont={"color": colors["text"], "size": 11},
         tickformat="%d %b",
         nticks=8,
     )
     fig.update_yaxes(
-        gridcolor=BRAND["line"],
+        automargin=True,
+        gridcolor=colors["grid"],
         zeroline=False,
-        tickfont={"color": BRAND["text"], "size": 11},
+        tickfont={"color": colors["text"], "size": 11},
         title_text="Respiratory cases",
-        title_font={"size": 11, "color": BRAND["muted"]},
+        title_font={"size": 11, "color": colors["muted"]},
     )
     return fig
 
 
-def signal_progression_figure(reports: List[Dict]) -> go.Figure:
+def signal_progression_figure(reports: List[Dict], *, mode: str = DEFAULT_THEME) -> go.Figure:
     """Compact daily corroboration chart from regional detector output."""
+    colors = THEMES[mode]
     frame = signal_progression_frame(reports)
     fig = go.Figure()
     if frame.empty:
         fig.update_layout(
-            **chart_layout(240),
+            **chart_layout(240, mode),
             xaxis={"visible": False},
             yaxis={"visible": False},
             annotations=[
@@ -953,20 +837,20 @@ def signal_progression_figure(reports: List[Dict]) -> go.Figure:
                     "xref": "paper",
                     "yref": "paper",
                     "showarrow": False,
-                    "font": {"size": 13, "color": BRAND["muted"]},
+                    "font": {"size": 13, "color": colors["muted"]},
                 }
             ],
         )
         return fig
-    colors = [
-        BRAND["pink"] if count >= MIN_SUPPORTING_HOSPITALS else BRAND["blue"]
+    bar_colors = [
+        colors["observed"] if count >= MIN_SUPPORTING_HOSPITALS else HEDERA
         for count in frame["Supporting sites"]
     ]
     fig.add_trace(
         go.Bar(
             x=frame["Date"],
             y=frame["Supporting sites"],
-            marker={"color": colors},
+            marker={"color": bar_colors},
             customdata=frame["Hospitals"],
             name="Supporting sites",
             hovertemplate=(
@@ -975,41 +859,44 @@ def signal_progression_figure(reports: List[Dict]) -> go.Figure:
         )
     )
     fig.update_layout(
-        **chart_layout(240),
+        **chart_layout(240, mode),
         title={
             "text": "Daily cross-hospital corroboration",
             "x": 0,
             "xanchor": "left",
             "y": 0.96,
-            "font": {"size": 12, "color": BRAND["muted"]},
+            "font": {"size": 13, "color": colors["heading"]},
         },
         showlegend=False,
         bargap=0.35,
     )
     fig.update_xaxes(
+        automargin=True,
         showgrid=False,
-        tickfont={"color": BRAND["text"], "size": 10},
+        tickfont={"color": colors["text"], "size": 10},
         tickformat="%d %b",
         nticks=6,
     )
     fig.update_yaxes(
-        gridcolor=BRAND["line"],
-        tickfont={"color": BRAND["text"], "size": 10},
+        automargin=True,
+        gridcolor=colors["grid"],
+        tickfont={"color": colors["text"], "size": 10},
         dtick=1,
         title_text="Sites",
-        title_font={"size": 10, "color": BRAND["muted"]},
+        title_font={"size": 10, "color": colors["muted"]},
     )
     return fig
 
 
 def network_figure(
-    individual: Dict[str, List[Dict]], assessments: List[Dict]
+    individual: Dict[str, List[Dict]], assessments: List[Dict], *, mode: str = DEFAULT_THEME
 ) -> go.Figure:
     """Topology of the three real hospital IDs and their shared flagged dates."""
+    colors = THEMES[mode]
     fig = go.Figure()
     if not individual:
         fig.update_layout(
-            **chart_layout(240),
+            **chart_layout(240, mode),
             xaxis={"visible": False},
             yaxis={"visible": False},
             annotations=[
@@ -1020,7 +907,7 @@ def network_figure(
                     "xref": "paper",
                     "yref": "paper",
                     "showarrow": False,
-                    "font": {"size": 13, "color": BRAND["muted"]},
+                    "font": {"size": 13, "color": colors["muted"]},
                 }
             ],
         )
@@ -1036,7 +923,7 @@ def network_figure(
                 x=[x0, x1, None],
                 y=[y0, y1, None],
                 mode="lines",
-                line={"color": BRAND["violet"], "width": 3},
+                line={"color": HEDERA, "width": 2, "dash": "dot"},
                 hoverinfo="skip",
                 showlegend=False,
             )
@@ -1047,7 +934,7 @@ def network_figure(
                 y=[(y0 + y1) / 2],
                 mode="text",
                 text=[f"{len(shared)} shared day{'s' if len(shared) != 1 else ''}"],
-                textfont={"color": BRAND["cyan_text"], "size": 10},
+                textfont={"color": colors["heading"], "size": 11},
                 customdata=[", ".join(shared)],
                 hovertemplate="%{customdata}<extra></extra>",
                 showlegend=False,
@@ -1055,7 +942,8 @@ def network_figure(
         )
 
     status = hospital_network_status(individual, assessments)
-    colors = []
+    node_colors = []
+    symbols = []
     labels = []
     custom = []
     xs = []
@@ -1064,13 +952,13 @@ def network_figure(
         if hid not in individual:
             continue
         info = status[hid]
-        colors.append(
-            {
-                "critical": BRAND["elevated"],
-                "info": BRAND["review"],
-                "ok": BRAND["success"],
-            }[info["tone"]]
-        )
+        node_color, symbol = {
+            "critical": (colors["observed"], "diamond"),
+            "info": (HEDERA, "square"),
+            "ok": (GREEN, "circle"),
+        }[info["tone"]]
+        node_colors.append(node_color)
+        symbols.append(symbol)
         labels.append(HOSPITALS[hid])
         custom.append(
             f"{info['flags']} flagged days · {info['review_days']} review days"
@@ -1085,25 +973,26 @@ def network_figure(
             mode="markers+text",
             marker={
                 "size": 22,
-                "color": colors,
-                "line": {"color": BRAND["plot_bg"], "width": 2},
+                "color": node_colors,
+                "symbol": symbols,
+                "line": {"color": colors["surface"], "width": 2},
             },
             text=labels,
             textposition="top center",
-            textfont={"color": BRAND["text"], "size": 11},
+            textfont={"color": colors["text"], "size": 11},
             customdata=custom,
             hovertemplate="%{text}<br>%{customdata}<extra></extra>",
             showlegend=False,
         )
     )
     fig.update_layout(
-        **chart_layout(240),
+        **chart_layout(240, mode),
         title={
             "text": "Hospital network · real hospital IDs",
             "x": 0,
             "xanchor": "left",
             "y": 0.96,
-            "font": {"size": 12, "color": BRAND["muted"]},
+            "font": {"size": 13, "color": colors["heading"]},
         },
         showlegend=False,
         xaxis={
@@ -1212,38 +1101,13 @@ def local_image_data_uri(path: Path) -> Optional[str]:
     return f"data:image/{suffix};base64,{encoded}"
 
 
-def inject_styles() -> None:
-    """Apply tokens once; Streamlit's native theme is configured on disk."""
-    variables = "".join(
-        f"--mu-{name}:{value};"
-        for name, value in {
-            "plum": BRAND["plum"],
-            "panel": BRAND["panel"],
-            "plot": BRAND["plot_bg"],
-            "purple": BRAND["purple"],
-            "violet": BRAND["violet"],
-            "magenta": BRAND["magenta"],
-            "pink": BRAND["pink"],
-            "blue": BRAND["blue"],
-            "bg": BRAND["app_bg"],
-            "surface": BRAND["surface"],
-            "text": BRAND["text"],
-            "muted": BRAND["muted"],
-            "muted_text": BRAND["muted_text"],
-            "line": BRAND["line"],
-            "cyan_text": BRAND["cyan_text"],
-            "amber_text": BRAND["amber_text"],
-            "red_text": BRAND["red_text"],
-            "green_text": BRAND["green_text"],
-            "success": BRAND["success"],
-            "review": BRAND["review"],
-            "elevated": BRAND["elevated"],
-        }.items()
+def render_grid(frame: pd.DataFrame, mode: str) -> None:
+    """Color the cell canvas through the public Styler API; keep grid tools."""
+    colors = THEMES[mode]
+    styled = frame.style.set_properties(
+        **{"background-color": colors["surface"], "color": colors["text"]}
     )
-    st.markdown(
-        f"<style>:root{{{variables}}}</style><style>{SHARED_CSS}</style>",
-        unsafe_allow_html=True,
-    )
+    st.dataframe(styled, hide_index=True, width="stretch")
 
 
 def card(label: str, value: object, detail: str, tone: str = "") -> str:
@@ -1317,27 +1181,19 @@ def render_sidebar() -> Tuple[str, str]:
         st.session_state["mu_section"] = section_default
     if "mu_scenario" not in st.session_state:
         st.session_state["mu_scenario"] = scenario_default
-    full_mark = local_image_data_uri(LOGO_TRANSPARENT)
     symbol_mark = local_image_data_uri(LOGO_SYMBOL)
-    if full_mark:
-        brand_html = (
-            f'<img class="mu-full-logo" src="{full_mark}" alt="MONITUS logo">'
-        )
-    else:
-        mark_html = (
-            f'<img src="{symbol_mark}" alt="MONITUS symbol">'
-            if symbol_mark
-            else "M"
-        )
-        brand_html = (
-            '<div style="display:flex;align-items:center;gap:9px;">'
-            f'<div class="mu-brand-mark">{mark_html}</div>'
-            '<div><div class="mu-brand-name">MONITUS</div>'
-            '<div class="mu-brand-sub">Command Center</div></div></div>'
-        )
+    mark_html = f'<img src="{symbol_mark}" alt="MONITUS symbol">' if symbol_mark else "M"
     st.sidebar.markdown(
-        f'<div class="mu-sidebar-brand">{brand_html}</div>',
+        '<div class="mu-sidebar-brand">'
+        f'<div class="mu-brand-mark">{mark_html}</div>'
+        '<div><div class="mu-brand-name">MONITUS</div>'
+        '<div class="mu-brand-sub">Command Center</div></div></div>',
         unsafe_allow_html=True,
+    )
+    st.sidebar.radio(
+        "Appearance", tuple(THEMES), index=tuple(THEMES).index(DEFAULT_THEME),
+        format_func={"Dark": "☾ Dark", "Light": "☀︎ Light"}.__getitem__,
+        horizontal=True, key="mu_theme",
     )
     st.sidebar.markdown("---")
     section = st.sidebar.radio(
@@ -1385,7 +1241,7 @@ def render_header(scenario: str, summary: Dict) -> None:
     )
 
 
-def render_overview(data: Dict, summary: Dict) -> None:
+def render_overview(data: Dict, summary: Dict, mode: str = DEFAULT_THEME) -> None:
     """KPIs, computed network intelligence and the priority investigation."""
     st.markdown(
         '<div class="mu-note"><strong>Guided demonstration.</strong> '
@@ -1482,14 +1338,16 @@ def render_overview(data: Dict, summary: Dict) -> None:
     left, right = st.columns([1.05, 1.0])
     with left:
         st.plotly_chart(
-            signal_progression_figure(data.get("regional_reports", [])),
+            signal_progression_figure(data.get("regional_reports", []), mode=mode),
             width="stretch",
+            theme=None,
             config={"displayModeBar": False},
         )
     with right:
         st.plotly_chart(
-            network_figure(data.get("individual", {}), data.get("assessments", [])),
+            network_figure(data.get("individual", {}), data.get("assessments", []), mode=mode),
             width="stretch",
+            theme=None,
             config={"displayModeBar": False},
         )
 
@@ -1547,7 +1405,7 @@ def render_overview(data: Dict, summary: Dict) -> None:
         )
 
 
-def render_hospital_network(data: Dict) -> None:
+def render_hospital_network(data: Dict, mode: str = DEFAULT_THEME) -> None:
     """Selectable site with a legible Plotly time series and anomaly table."""
     individual: Dict[str, List[Dict]] = data.get("individual", {})
     st.markdown('<div class="mu-section">Hospital network</div>', unsafe_allow_html=True)
@@ -1568,8 +1426,9 @@ def render_hospital_network(data: Dict) -> None:
     city = HOSPITALS.get(hospital_id, hospital_id)
     frame = hospital_frame(individual, hospital_id)
     st.plotly_chart(
-        timeseries_figure(frame, hospital_id, city, show_baseline),
+        timeseries_figure(frame, hospital_id, city, show_baseline, mode=mode),
         width="stretch",
+        theme=None,
         config={"displayModeBar": False},
     )
     st.caption(
@@ -1601,7 +1460,7 @@ def render_hospital_network(data: Dict) -> None:
                 "Score": flagged["anomaly_score"].map(lambda value: f"{value:.2f}"),
             }
         )
-        st.dataframe(table, hide_index=True, width="stretch")
+        render_grid(table, mode)
 
 
 def _format_number(value: object, digits: int = 2) -> str:
@@ -1624,7 +1483,7 @@ def _format_check_groups(groups: List[Tuple[str, int]]) -> str:
     )
 
 
-def render_incident_center(data: Dict, scenario: str) -> None:
+def render_incident_center(data: Dict, scenario: str, mode: str = DEFAULT_THEME) -> None:
     """Flagged-date table plus an explainable investigation from real output."""
     assessments: List[Dict] = data.get("assessments", [])
     st.markdown('<div class="mu-section">Incident center</div>', unsafe_allow_html=True)
@@ -1790,9 +1649,7 @@ def render_incident_center(data: Dict, scenario: str) -> None:
                     ),
                 }
             )
-        st.dataframe(
-            pd.DataFrame(detector_rows), hide_index=True, width="stretch"
-        )
+        render_grid(pd.DataFrame(detector_rows), mode)
         st.caption(
             f'Indicator: {investigation["indicator"]} · observation date '
             f"{selected_date} · scores, baselines and flags are the detector's "
@@ -1876,12 +1733,17 @@ def render_evidence_audit(data: Dict, scenario: str) -> None:
     evidence = normalize_evidence(raw, query)
     state = evidence["state"] if evidence is not None else "missing"
     meta = EVIDENCE_STATE_META[state]
+    icon = {
+        "missing": "–", "unavailable": "!", "pending": "◷", "submitted": "↑",
+        "verified": "✓", "simulated": "◇", "mismatch": "≠", "failed": "×",
+    }[state]
 
     st.markdown(
         '<div class="mu-evidence">'
         f'<div class="mu-card {meta["tone"]}">'
         f'<div class="mu-label">Hedera HCS evidence · {EVIDENCE_SCHEMA_VERSION}</div>'
-        f'<div class="mu-value" style="font-size:20px;">{meta["label"]}</div>'
+        f'<div class="mu-value" style="font-size:20px;">'
+        f'<span class="mu-status-icon" aria-hidden="true">{icon}</span>{meta["label"]}</div>'
         f'<div class="mu-body">{html.escape(meta["detail"])}</div></div></div>',
         unsafe_allow_html=True,
     )
@@ -1900,8 +1762,8 @@ def render_evidence_audit(data: Dict, scenario: str) -> None:
     )
     if raw is None:
         st.caption(
-            "No exact provider record for this assessment. The reference "
-            "assessment remains not_published."
+            "No exact provider record for this assessment. "
+            "Publication status cannot be established from this workspace."
         )
 
     fields = evidence["fields"] if evidence else {}
@@ -2039,10 +1901,11 @@ def main() -> None:
         initial_sidebar_state="expanded",
     )
     apply_pending_navigation()
-    inject_styles()
     ensure_default_evidence_provider(st.session_state)
 
     section, scenario = render_sidebar()
+    mode = st.session_state["mu_theme"]
+    st.html(stylesheet(mode))
     if st.session_state.get("mu_last_scenario") != scenario:
         st.session_state["mu_last_scenario"] = scenario
         # A new scenario must never inherit a stale incident date.
@@ -2059,11 +1922,11 @@ def main() -> None:
         return
 
     if section == "Overview":
-        render_overview(data, summary)
+        render_overview(data, summary, mode)
     elif section == "Hospital Network":
-        render_hospital_network(data)
+        render_hospital_network(data, mode)
     elif section == "Incident Center":
-        render_incident_center(data, scenario)
+        render_incident_center(data, scenario, mode)
     elif section == "Evidence & Audit":
         render_evidence_audit(data, scenario)
     elif section == "Response Coordination":
