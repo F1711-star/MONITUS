@@ -1,0 +1,15 @@
+# Dashboard-only dependencies, imported by demo/dashboard.py.
+# Install into the same virtual environment after requirements-ml.txt and
+# requirements-api.txt. Do not alter the other requirements files.
+#
+# pandas 2.x: works with Python 3.12 and the already installed numpy 2.5.5;
+# pandas 3.x is excluded to avoid a major-version behaviour change.
+pandas>=2.2,<3.0
+#
+# Streamlit <1.50: the dashboard uses Streamlit 1.49's width="stretch" API,
+# avoiding the deprecated use_container_width parameter.
+streamlit>=1.49,<1.50
+#
+# Plotly 5.x: plotly.graph_objects is the API used by the dashboard; this range
+# stays on the generation validated with Streamlit 1.4x.
+plotly>=5.20,<6.0
