@@ -12,14 +12,16 @@ import tomllib
 import unittest
 from collections import Counter
 from pathlib import Path
+from unittest import mock
 
 from PIL import Image
+from streamlit.testing.v1 import AppTest
 
 from hedera_hcs.query import build_evidence_query
+from demo import theme
 
 from demo.dashboard import (
     ASSETS_DIR,
-    BRAND,
     CONFIG_PATH,
     EVIDENCE_OPTIONAL_FIELDS,
     EVIDENCE_SCHEMA_VERSION,
@@ -29,7 +31,6 @@ from demo.dashboard import (
     LOGO_ORIGINAL,
     LOGO_SYMBOL,
     LOGO_TRANSPARENT,
-    SHARED_CSS,
     STATUS_META,
     compute_scenario,
     ensure_default_evidence_provider,
@@ -341,47 +342,71 @@ class TestPremiumVisualSystem(unittest.TestCase):
     def test_native_theme_matches_design_tokens(self):
         with CONFIG_PATH.open("rb") as handle:
             config = tomllib.load(handle)
-        theme = config["theme"]
-        self.assertEqual(theme["primaryColor"], BRAND["cyan"])
-        self.assertEqual(theme["backgroundColor"], BRAND["app_bg"])
-        self.assertEqual(theme["secondaryBackgroundColor"], BRAND["surface"])
-        self.assertEqual(theme["textColor"], BRAND["text"])
+        native = config["theme"]
+        dark = theme.THEMES["Dark"]
+        self.assertEqual(theme.DEFAULT_THEME, "Dark")
+        self.assertEqual(native["primaryColor"], dark["primary"])
+        self.assertEqual(native["backgroundColor"], dark["background"])
+        self.assertEqual(native["secondaryBackgroundColor"], dark["secondary"])
+        self.assertEqual(native["textColor"], dark["text"])
 
-    def test_dark_neon_palette_is_applied(self):
-        self.assertEqual(BRAND["app_bg"], "#080511")
-        self.assertEqual(BRAND["surface"], "#140A24")
-        self.assertEqual(BRAND["panel"], "#2A0D45")
-        self.assertEqual(BRAND["plot_bg"], "#0E061A")
-        self.assertEqual(BRAND["text"], "#F5EEFF")
-        self.assertEqual(BRAND["muted"], "#C9B8D9")
-        self.assertEqual(BRAND["muted_text"], "#9B8AAA")
-        self.assertEqual(BRAND["line"], "rgba(255, 255, 255, 0.10)")
-        self.assertEqual(BRAND["plum"], "#140A24")
-        self.assertEqual(BRAND["purple"], "#A100FF")
-        self.assertEqual(BRAND["violet"], "#8A00FF")
-        self.assertEqual(BRAND["magenta"], "#D100B8")
-        self.assertEqual(BRAND["pink"], "#FF3ACD")
-        self.assertEqual(BRAND["blue"], "#2D7DFF")
+    def test_exact_brand_palette_and_surfaces(self):
+        self.assertEqual(
+            (theme.DEEP, theme.SAPPHIRE, theme.HEDERA, theme.CYAN,
+             theme.GREEN, theme.MEDICAL, theme.WHITE, theme.GRAY),
+            ("#0B1A30", "#004C87", "#009BC4", "#00E5FF",
+             "#10B981", "#E5E7EB", "#FFFFFF", "#374151"),
+        )
+        self.assertEqual(theme.THEMES["Light"]["background"], theme.WHITE)
+        self.assertEqual(theme.THEMES["Light"]["text"], theme.DEEP)
+        self.assertIn("--mu-background:#0B1A30", theme.stylesheet("Dark"))
+        self.assertIn("--mu-background:#FFFFFF", theme.stylesheet("Light"))
 
-    def test_branding_has_no_colored_tile(self):
-        self.assertIn("background:transparent;", SHARED_CSS)
-        self.assertNotIn("background:var(--mu-blue)", SHARED_CSS)
-        self.assertIn(".mu-full-logo {", SHARED_CSS)
-        self.assertIn(".mu-topbar-mark {", SHARED_CSS)
-        self.assertIn(".mu-evidence {", SHARED_CSS)
+    def test_chart_themes_change_presentation_without_changing_data(self):
+        data = compute_scenario("regional_outbreak")
+        frame = hospital_frame(data["individual"], "HOSP_TUN")
+        for build in (
+            lambda mode: timeseries_figure(frame, "HOSP_TUN", "Tunis", mode=mode),
+            lambda mode: signal_progression_figure(data["regional_reports"], mode=mode),
+            lambda mode: network_figure(data["individual"], data["assessments"], mode=mode),
+        ):
+            dark, light = build("Dark"), build("Light")
+            self.assertEqual(dark.layout.paper_bgcolor, theme.DEEP)
+            self.assertEqual(light.layout.plot_bgcolor, theme.WHITE)
+            self.assertEqual(light.layout.hoverlabel.font.color, theme.DEEP)
+            self.assertEqual(len(dark.data), len(light.data))
+            for before, after in zip(dark.data, light.data):
+                self.assertEqual(list(before.x), list(after.x))
+                self.assertEqual(list(before.y), list(after.y))
+                self.assertEqual(before.name, after.name)
 
-    def test_atmospheric_dark_background_is_applied(self):
-        self.assertIn("radial-gradient(ellipse", SHARED_CSS)
-        self.assertIn("linear-gradient(180deg, #080511", SHARED_CSS)
-        self.assertIn("#2A0D45 35%", SHARED_CSS)
-        self.assertIn("#FF3ACD 100%", SHARED_CSS)
-        self.assertIn('[data-testid="stAppViewContainer"]::before', SHARED_CSS)
-
-    def test_css_hides_deploy_control_and_styles_native_labels(self):
-        self.assertIn('[data-testid="stDeployButton"]', SHARED_CSS)
-        self.assertIn('[data-testid="stWidgetLabel"]', SHARED_CSS)
-        self.assertIn('div[data-testid="stCheckbox"] label', SHARED_CSS)
-        self.assertIn('.mu-workflow { grid-template-columns:1fr; }', SHARED_CSS)
+    def test_theme_switch_keeps_dashboard_context_and_does_not_verify(self):
+        app = AppTest.from_file(str(CONFIG_PATH.parent.parent / "demo/dashboard.py"))
+        app.query_params["section"] = "Evidence & Audit"
+        with mock.patch(
+            "hedera_hcs.service.HCSEvidenceService.get_matching_evidence", return_value=None,
+        ) as lookup, mock.patch("demo.evidence_adapter.reverify_public_proof") as verify:
+            app.run()
+            self.assertEqual(app.radio(key="mu_theme").value, "Dark")
+            self.assertEqual(app.selectbox(key="mu_scenario").value, "regional_outbreak")
+            app.selectbox(key="mu_selected_date").set_value("2024-03-17").run()
+            query = lookup.call_args.args[0]
+            app.radio(key="mu_theme").set_value("Light").run()
+            self.assertEqual(lookup.call_args.args[0], query)
+            self.assertEqual(app.selectbox(key="mu_selected_date").value, "2024-03-17")
+            app.radio(key="mu_section").set_value("Response Coordination").run()
+            self.assertEqual(app.radio(key="mu_theme").value, "Light")
+            app.checkbox[0].check().run()
+            app.radio(key="mu_theme").set_value("Dark").run()
+            self.assertTrue(app.checkbox[0].value)
+            self.assertFalse(app.checkbox[1].value)
+            self.assertEqual(app.selectbox(key="mu_scenario").value, "regional_outbreak")
+            app.radio(key="mu_section").set_value("Hospital Network").run()
+            next(box for box in app.selectbox if box.label == "Select hospital").set_value("HOSP_SOU").run()
+            app.radio(key="mu_theme").set_value("Light").run()
+            self.assertEqual(next(box.value for box in app.selectbox if box.label == "Select hospital"), "HOSP_SOU")
+            self.assertFalse(app.exception)
+            verify.assert_not_called()
 
     def test_branding_assets_are_local_repository_paths(self):
         for asset in (LOGO_ORIGINAL, LOGO_TRANSPARENT, LOGO_SYMBOL, FAVICON):
