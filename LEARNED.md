@@ -746,3 +746,14 @@ Center, puis vérifier sans écrire sur Hedera ni publier quoi que ce soit.
   publication réelle demandent une autorisation séparée. Les tests navigateur
   utilisent uniquement des scénarios synthétiques et ne prouvent aucune
   vérification blockchain de l'évaluation de référence.
+
+### 6) Publication de la branche d'intégration
+- Commit d'intégration final : `403c497563fa25a46d4399603b290c5bf1c32a03`,
+  arbre `80233a901cd7f6cbf8c33d5c6c5f474b072d4e85`. La branche contient les
+  deux fusions `--no-ff` puis l'adaptateur, le contrat harmonisé et les tests.
+- Push normal effectué uniquement vers `integration/monitus-release` avec suivi
+  `origin/integration/monitus-release`. HEAD distant vérifié :
+  `403c497563fa25a46d4399603b290c5bf1c32a03`, identique au HEAD local.
+- GitHub a affiché une suggestion de PR, mais aucune PR n'a été créée. Aucun
+  force-push, aucun changement de `master`, de `feature/command-center`, de
+  `feature/hedera-hcs` ni de la branche fédérée exclue.
