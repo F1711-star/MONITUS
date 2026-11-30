@@ -757,3 +757,32 @@ Center, puis vérifier sans écrire sur Hedera ni publier quoi que ce soit.
 - GitHub a affiché une suggestion de PR, mais aucune PR n'a été créée. Aucun
   force-push, aucun changement de `master`, de `feature/command-center`, de
   `feature/hedera-hcs` ni de la branche fédérée exclue.
+
+## 2026-11-30 — FIRAS-05B final : exporteur de preuve portable, démo jury read-only, publication GitHub
+
+### 1) Contexte et périmètre
+- Travail effectué sur la branche dédiée `handoff/firas-final-delivery`, créée depuis la base d'intégration publiée approuvée `95458b267e1a41d9c882e683bc4e3e8c32030001` (worktree durable `/home/firas/2 FIRAS/ISIMM/Projects/MONITUS/.worktrees/firas-final-delivery`).
+- Aucune publication HCS, aucun nouveau topic, aucun wallet, aucun contrat, aucun mainnet, aucune modification de `master`, `feature/hedera-hcs`, `feature/command-center`, `integration/monitus-release`, `integration/monitus-final-candidate`, du dashboard CHAHD, de la canonicalisation, des détecteurs ni des données de référence.
+- La preuve historique `docs/evidence/hedera-testnet-proof.json` est restée inchangée (SHA-256 `34910c1377a4290c5ff9c00f9293eac6492f084f48190a680e3bfcb72b74ad23`).
+
+### 2) Implémentation
+- `hedera_hcs/proof_export.py` : ajout de `ProofExportError`, `build_portable_proof_document(...)` et `export_portable_proof(...)`. L'export sélectionne un enregistrement exact par `incident_id + payload_hash`, refuse les enregistrements non vérifiés/simulés/pending/submitted/mismatch/failed, vérifie l'identité, les hashs payload/envelope, le réseau/topic approuvés, les métadonnées Hedera complètes, puis exige une vérification Mirror Node read-only (`lookup_transaction`, corrélation timestamp/message, `verify`). L'export écrit un JSON sanitizé compatible `monitus.hedera.testnet.proof.v1` avec écriture atomique, refus d'écrasement d'une preuve vérifiée, et validation post-écriture via `load_public_proof`.
+- `scripts/hedera_export_proof.py` : CLI `export` read-only (aucune signature/crédential requise). Arguments principaux : `--store`, `--incident-id`, `--payload-hash`, `--assessment-date`, `--scenario`, `--output`, `--topic-id`, `--network`, `--allow-overwrite`.
+- `scripts/hedera_jury_demo.py` : démo jury read-only. Charge une preuve portable, recalcule hash payload/envelope, fait `reverify_public_proof`, récupère les bytes HCS par corrélation timestamp, compare les bytes, affiche métadonnées publiques, puis exécute un tamper contrôlé sur une copie en mémoire (un seul champ ancré). Aucune écriture blockchain, aucune modification du fichier de preuve.
+
+### 3) Compatibilité et limites
+- Le format exporté réutilise le loader portable existant (`hedera_hcs/portable.py`) sans le modifier. Un fichier externe chargé sans confiance capturée reste `pending/unverified_import` jusqu'à revérification live explicite ; l'export ne fabrique pas cette authentification dashboard.
+- `hedera_hcs/portable.py`, `hedera_hcs/service.py`, `demo/evidence_adapter.py` n'ont pas été modifiés pour éviter tout conflit avec CHAHD-06A. La découverte automatique du proof command-center reste un point d'intégration CHAHD/candidat.
+- Le RLock de `EvidenceStore` coordonne des threads dans un même processus Python ; ce n'est pas un verrou inter-processus/distribué. Un seul processus publisher désigné reste requis.
+
+### 4) Validation réelle
+- Reproduction des 4 valeurs de référence (assessment fixture) : snapshot `417925330aced3810ee5c7772e954dabd3da02b90138a506436e6160f35c50ac`, incident `INC-62910CA8065DE496CA113941`, payload `5ec620d017e42d3f39e7b2e64740ec8dd8b15480b723f4a1d848710476a66617`, envelope `69901a966aceb8746703c51bff47b67671206ef3371db03742fe1b80f757e2bf`.
+- Démo jury historique live (read-only, Mirror Node) : `status=verified`, `verified=true`, `provenance=live_reverification`, tx `0.0.10621505@1795960683.205219030`, topic `0.0.11662667`, seq `1`, consensus `1795960689.289430104`, bytes récupérés égaux à l'envelope attendu. Tamper contrôlé : champ `signal_status` `REGIONAL_SIGNAL_REQUIRES_REVIEW` -> `NORMAL`, hash original `814052a9744f80e7ad848d613c476d6a505b24be55c1623dc2c2aff88c312611` (MATCH), hash modifié `d589d48af951f3e95a7f6871b7cf36a496eee5b5d2fd0b55abdca7fe01bbfd27` (MISMATCH), 0 transaction blockchain supplémentaire, preuve originale inchangée.
+- Tests ciblés export/jury : `11 tests, OK`.
+- Régression Hedera : `Ran 174 tests in 0.417s, OK (skipped=1)`.
+- Régression complète : `Ran 346 tests in 3.447s, OK (skipped=1)`.
+- Aucune erreur rencontrée lors des tests finaux. Erreurs corrigées pendant le développement des tests : mauvais appel de signature `canonical_incident` dans le helper de test, attribut `NormalizedAssessment.payload` inexistant (utiliser `canonical`), usage `EvidenceStore.append` inexistant (utiliser `upsert`), import `FORBIDDEN_SECRET_KEYS` inexistant (utiliser `SECRET_KEY_PATTERN`), construction de records invalides rejetée par `EvidenceRecord` (tests ajustés pour accepter le rejet modèle/export).
+
+### 5) Sécurité et publication
+- Scan avant commit : pas de secrets, pas de `.env`, pas de stores privés, pas de données patient, pas d'artéfact de preuve fabriqué. CSV synthétiques régénérés par les tests restaurés.
+- L'état de publication assessment-spécifique reste `NOT PUBLISHED — NO AUTHORIZATION`.
