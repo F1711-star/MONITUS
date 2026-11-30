@@ -1106,3 +1106,40 @@ Objectif : inclure l'implémentation fédérée comme module expérimental isol�
 - Le dépôt reste public et sans `LICENSE`, `COPYING` ou `NOTICE`. Aucune licence ni attribution n'a été inventée.
 - La branche candidate reste locale tant que l'autorisation explicite des propriétaires de publier le code et les actifs n'est pas confirmée.
 - Incertitude : la future preuve FIRAS devra être publiée puis vérifiée de façon publique et indépendante avant tout affichage `verified` ; ce travail n'a pas été fait ici.
+
+## 30 novembre 2026 - CHAHD-07 : investigation explicable, comparaison des scénarios et parcours connecté
+
+### 1) Portée et sûreté
+- Branche de travail : `integration/monitus-final-candidate`, fichier modifié `demo/dashboard.py` et nouveau fichier `tests/test_demo_investigation.py`. Aucun autre fichier applicatif n'a été changé.
+- `hedera_hcs/portable.py`, `hedera_hcs/service.py`, `hedera_hcs/query.py`, `ai_service/*` et `demo/evidence_adapter.py` n'ont pas été modifiés.
+- Aucune écriture Hedera, transaction, clé, portefeuille, signature, publication, fusion master, PR ni force-push n'a eu lieu.
+
+### 2) Ce qui a été ajouté dans le tableau de bord
+- **Investigation explicable dans Incident Center** : `incident_investigation()` joint une évaluation réelle aux sorties déjà produites par les détecteurs. La table affiche, par hôpital, les cas observés, la médiane de référence, le MAD, le score robuste, le seuil `> 3.5`, le dépassement et le rôle « Contributing / Not contributing ». Exemple réel du `2024-03-18` : Tunis 35 cas, médiane 16,0, MAD 1,0, score 12,82 ; Sousse 33 cas, médiane 17,0, MAD 1,0, score 10,79 ; Sfax 16 cas, médiane 15,0, MAD 1,0, score 0,67 et non contributeur.
+- **Corroboration et persistance** : le panneau affiche `2 of 2 required site(s) · quorum met` et `2 regional-signal day(s) in the trailing 3-day window (from 2024-03-16): 2024-03-17, 2024-03-18`, avec la règle `≥ 2 · met`. Les contrôles répétés ne sont plus fusionnés : `no_duplicates × 2, persistence_check`.
+- **Comparaison des trois scénarios** : `scenario_comparison()` calcule les cartes depuis le pipeline réel, pas depuis des libellés codés en dur. Résultats observés : normal `0/0/0/0/0` (site-jours, jours régionaux, review, unconfirmed, isolated) ; erreur de reporting `1/0/0/0/1` avec exemple `2024-02-28 (Tunis)` ; épidémie régionale `19/9/8/1/1` avec exemple `2024-03-18 (Sousse, Tunis)`. Les unités sont explicitement séparées : un site-jour signalé n'est pas un jour régional.
+- **Contexte partagé** : `mu_selected_date` est commun à Incident Center, Evidence & Audit et Response Coordination. `default_inspection_date()` choisit la première date « review required », sinon une anomalie isolée, sinon un signal non confirmé. `resolve_selected_date()` ne garde une sélection que si elle existe encore. Au changement de scénario, `mu_last_scenario` remet la date à zéro pour éviter tout contexte périmé.
+- **Navigation connectée** : boutons `Continue to Evidence & Audit`, `Continue to Response Coordination`, puis `Back to Evidence & Audit`. La navigation passe par une file `mu_requested_section` / `mu_requested_date` appliquée avant la création des widgets, car Streamlit interdit d'écrire une clé de widget déjà créée.
+- **Identité canonique** : Evidence & Audit et Response Coordination utilisent `build_evidence_query()` sur l'évaluation sélectionnée. Aucun second algorithme d'identifiant, aucune date ni aucun identifiant d'incident codé en dur dans `demo/dashboard.py` (vérifié par recherche).
+
+### 3) Affichage honnête et résilience
+- Quand une valeur n'existe pas, la table affiche `n/a` au lieu d'inventer un score, une médiane ou un seuil.
+- Quand aucune preuve exacte n'existe, la section Evidence & Audit affiche « No exact provider record for this assessment » et maintient l'évaluation `not_published`.
+- Une panne du fournisseur produit un état `unavailable` explicite ; aucun horodatage, hash ou statut de vérification n'est fabriqué.
+- L'investigation et la coordination restent consultables même sans preuve. La coordination affiche toujours la date, le statut, les hôpitaux de soutien et l'identifiant d'incident sélectionnés.
+
+### 4) Documentation et expérience jury
+- `docs/DEMO_RUNBOOK.md` a été enrichi : séquence jury de 4 à 5 minutes avec tableau de chronométrage, commande de démarrage, choix d'un port libre vérifié, échauffement Plotly, navigation entre sections, sorties attendues du `2024-03-18`, chemin de preuve en ligne, repli hors ligne, dépannage, points de discussion et divulgations obligatoires.
+- Le runbook rappelle que la date `2024-03-18` est la valeur par défaut dérivée des évaluations, pas une fixture codée en dur.
+
+### 5) Validation réelle
+- Tests ciblés : `python -m unittest tests.test_demo_investigation -v` → 19 tests, `OK`.
+- Suite complète sécurisée avec `MONITUS_RUN_REAL_HEDERA_TEST=0` et `MONITUS_ALLOW_HCS_WRITE=0` : `Ran 473 tests in 56.719s`, `OK (skipped=1)`. Le skip est le test Hedera réel opt-in.
+- Porte canonique dans deux processus neufs : PID 11476 et 10840, tous les contrôles vrais. Assessment `417925330aced3810ee5c7772e954dabd3da02b90138a506436e6160f35c50ac`, incident `INC-62910CA8065DE496CA113941`, payload `5ec620d017e42d3f39e7b2e64740ec8dd8b15480b723f4a1d848710476a66617`, enveloppe `69901a966aceb8746703c51bff47b67671206ef3371db03742fe1b80f757e2bf`, `upstream_evidence_hash=null`, `not_published`.
+- QA navigateur sur le port libre 8513, URL `http://127.0.0.1:8513/` : les cinq sections fonctionnent, les trois scénarios ont été sélectionnés, les explications hôpital par hôpital et la comparaison s'affichent, la navigation `2024-03-18` propage le même incident, le changement de scénario réinitialise bien la date, les états sans preuve et sans alerte restent lisibles, aucune erreur console, aucun débordement horizontal (`scrollWidth == clientWidth`).
+- Captures hors dépôt : deux captures PNG exportées dans `C:\Users\Chahd\.cache\opencode\browser-exports\...`, jamais dans le dépôt.
+
+### 6) Erreurs et incertitudes
+- Aucune erreur applicative rencontrée. Un script de QA navigateur a d'abord échoué avec `SyntaxError: Identifier 'o' has already been declared` parce qu'il redéclarait une constante dans le même contexte de page ; le script a été réécrit en fonction immédiatement invoquée et la QA a repris sans erreur. Ce problème concernait l'outil de QA, pas le tableau de bord.
+- Incertitude : la preuve FIRAS/genuine `docs/evidence/hedera-command-center-proof.json` reste absente ; aucun affichage `verified` ne peut donc être produit. Les problèmes d'exporteur FIRAS sont documentés pour FIRAS, non corrigés ici.
+- La branche candidate reste locale et non poussée tant que l'autorisation explicite de publication n'est pas confirmée. Le dépôt reste sans `LICENSE`, `COPYING` ou `NOTICE`.

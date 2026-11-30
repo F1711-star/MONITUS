@@ -60,6 +60,17 @@ No `.env` file is required. `demo/evidence_adapter.py` builds an exact query and
 
 Open <http://127.0.0.1:8504>.
 
+If port `8504` is busy, choose a verified free port and use it consistently:
+
+```powershell
+$port = 8513
+if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
+    Write-Output "Port $port busy: choose another."
+} else {
+    .\.venv\Scripts\python.exe -m streamlit run demo/dashboard.py --server.port $port
+}
+```
+
 ### Plotly warm-up
 
 The first Plotly chart render can be slower than later interactions. Before presenting:
@@ -67,32 +78,55 @@ The first Plotly chart render can be slower than later interactions. Before pres
 1. Open the URL and wait for the Command Center header and first chart to finish rendering.
 2. Click through all five sections: **Overview**, **Hospital Network**, **Incident Center**, **Evidence & Audit**, **Response Coordination**.
 3. Select each scenario once: **Normal baseline**, **Regional outbreak**, **Reporting error**.
-4. Return to **Regional outbreak** → **Evidence & Audit** and leave the tab open during the demonstration.
+4. Return to **Regional outbreak** → **Overview** and leave the tab open during the demonstration.
 
 This is a presentation warm-up only; no application change is required.
 
-## 5. Scenario sequence
+## 5. Five-minute jury sequence
+
+Total target: 4–5 minutes. The sequence is reproducible and uses only runtime outputs; every number below comes from the same pipeline the dashboard runs.
+
+| Time | Section | What to show | What to say |
+| --- | --- | --- | --- |
+| 0:00–0:40 | Overview | Guided note, operational snapshot, three comparison cards | "One pipeline, three synthetic scenarios. No scenario is hardcoded; all counts come from the live detectors." |
+| 0:40–1:30 | Overview → Hospital Network | Comparison counts, then per-site timeseries | "Normal produces no signal, a reporting error stays isolated, and the regional scenario produces a persistent multi-site signal." |
+| 1:30–2:50 | Incident Center | Review-required date, hospital-level table, corroboration, persistence, checks | "Tunis and Sousse both exceed their own thresholds on the same date; two flagged sites meet quorum, and two regional days meet persistence." |
+| 2:50–3:40 | Evidence & Audit | Exact four-field query, canonical incident ID, honest unavailable state | "The audit view asks for one exact incident identity. No matching published record exists, so the dashboard says so instead of inventing proof." |
+| 3:40–4:20 | Response Coordination | Selected incident context, three-step workflow, simulated checkboxes | "The signal reaches people, not automation. Nothing is dispatched, signed, or recorded." |
+| 4:20–5:00 | Close | Recap and boundaries | "Explainable statistics, exact evidence identity, and a human authorization boundary." |
 
 ### 5.1 Normal baseline
 
-Select **Normal baseline** in the sidebar. Point out stable synthetic reporting and the absence of a regional signal. This establishes that the dashboard does not manufacture alerts.
+Select **Normal baseline** in the sidebar. Point out stable synthetic reporting and the absence of a regional signal. The comparison card reads `0 flagged site-days · 0 regional-signal days · 0 review · 0 unconfirmed · 0 isolated`. This establishes that the dashboard does not manufacture alerts.
 
 ### 5.2 Reporting error
 
-Select **Reporting error**. Show the one-day synthetic spike at a single site and explain that it is treated as a data-quality event, not a confirmed outbreak.
+Select **Reporting error**. Show the one-day synthetic spike at a single site. The comparison card reads `1 flagged site-days · 0 regional-signal days · 0 review · 0 unconfirmed · 1 isolated · e.g. 2024-02-28 (Tunis)`. Explain that an isolated anomaly is a data-quality event, not a confirmed outbreak.
 
 ### 5.3 Regional outbreak
 
-Select **Regional outbreak**. Show the sustained synthetic increase at two sites, cross-hospital corroboration, persistence checks, and the `2024-03-18` assessment row. Keep the language as “signal requiring review”.
+Select **Regional outbreak**. The comparison card reads `19 flagged site-days · 9 regional-signal days · 8 review · 1 unconfirmed · 1 isolated · e.g. 2024-03-18 (Sousse, Tunis)`. Show the sustained synthetic increase at two sites, cross-hospital corroboration, persistence checks, and the `2024-03-18` assessment row. Keep the language as “signal requiring review”.
+
+Counting units are deliberately different: a *flagged site-day* is one hospital-day anomaly flag; a *regional-signal day* is a calendar date with at least two flagged hospitals; *review*, *unconfirmed*, and *isolated* counts are verifier assessment dates. Do not add these units together.
 
 ## 6. March 18, 2024 incident investigation
 
 In **Regional outbreak**:
 
-1. Open **Overview** and locate `2024-03-18`.
-2. Open **Incident Center** to show the review status and hospital context.
-3. Open **Evidence & Audit**.
-4. Confirm the exact query shown in the interface: assessment date `2024-03-18`, scenario `regional_outbreak`, incident ID `INC-62910CA8065DE496CA113941`, payload hash `5ec620d017e42d3f39e7b2e64740ec8dd8b15480b723f4a1d848710476a66617`.
+1. Open **Overview** and locate `2024-03-18` in the comparison card and chart.
+2. Open **Incident Center** and keep the shared date at `2024-03-18`.
+3. Review the compact investigation panels:
+   - **Regional corroboration**: Sousse and Tunis, `2 of 2 required site(s) · quorum met`.
+   - **Persistence evidence**: `2 regional-signal day(s) in the trailing 3-day window (from 2024-03-16): 2024-03-17, 2024-03-18`, rule requires ≥ 2, met.
+   - **Deterministic checks**: `no_duplicates × 2, persistence_check`; no failures.
+   - **Hospital-level detection** table:
+     - Tunis · HOSP_TUN — observed 35, baseline median 16.0, MAD 1.0, robust score 12.82, threshold > 3.5, contributing.
+     - Sousse · HOSP_SOU — observed 33, baseline median 17.0, MAD 1.0, robust score 10.79, threshold > 3.5, contributing.
+     - Sfax · HOSP_SFX — observed 16, baseline median 15.0, MAD 1.0, robust score 0.67, threshold > 3.5, not contributing.
+4. Use **Continue to Evidence & Audit** to carry the same incident forward.
+5. In **Evidence & Audit**, confirm the exact query: assessment date `2024-03-18`, scenario `regional_outbreak`, incident ID `INC-62910CA8065DE496CA113941`, payload hash `5ec620d017e42d3f39e7b2e64740ec8dd8b15480b723f4a1d848710476a66617`.
+
+The `2024-03-18` date is the default the interface derives from the assessments, not a hardcoded fixture. Selecting another date updates the same shared context across sections.
 
 Do **not** claim this assessment is published. The golden artifact remains `not_published` with `upstream_evidence_hash=null`.
 
@@ -103,7 +137,10 @@ The panel uses a credential-free, read-only adapter and a four-field exact query
 - `PROPOSED · pending joint ratification` is the contract status;
 - a matching record is shown only when all four fields match;
 - provenance text distinguishes captured historical, live, offline prepared, unavailable, and mismatch states;
+- when no exact record exists, the panel states “No exact provider record for this assessment” and keeps the assessment `not_published`;
 - Hedera does not prove clinical correctness or human authorization.
+
+A provider or network failure degrades to an explicit unavailable state; it never fabricates a transaction, timestamp, or verification. The selected incident remains investigable in the other sections.
 
 Offline preparation can be repeated safely:
 
@@ -118,14 +155,26 @@ The historical Sprint 02 proof remains isolated: incident `SYN-INC-2026-11-29-RE
 
 ## 8. Human response coordination
 
-Open **Response Coordination**. Demonstrate the three-step review flow — local validation, network review, and human authorization — and the two simulated acknowledgement checkboxes. State clearly that:
+Select **Response Coordination** from the continuation action, or open it from the sidebar. The panel shows the selected incident under review (date, status, supporting hospitals, incident ID), the three-step review flow — local validation, network review, and human authorization — and two simulated acknowledgement checkboxes. State clearly that:
 
 - checkboxes are visual only;
 - nothing is recorded or sent;
 - this is not blockchain multisig or enforceable authorization;
-- MONITUS does not issue clinical instructions or escalate emergencies.
+- MONITUS does not issue clinical instructions or escalate emergencies;
+- no alert triggers an automatic dispatch.
 
-## 9. Separate federated simulation demonstration
+The **Back to Evidence & Audit** action returns to the same assessment date.
+
+## 9. Recovery and troubleshooting
+
+- **Port already in use**: pick a verified free port with the snippet in section 4.
+- **Blank or partially rendered page**: wait for the first Plotly render, then press `R` in the browser or use the Streamlit menu → *Rerun*.
+- **Scenario switch looks stale**: the dashboard resets the selected incident date on scenario change by design; reselect the date in **Incident Center**.
+- **Evidence lookup slow or failing**: use *Refresh evidence lookup*; if the provider is unavailable, keep the honest unavailable state and continue with sections 5–8. Use the offline fallback in section 11.
+- **Chart does not appear**: confirm the synthetic scenario data file is present; the dashboard shows the expected path in a warning if it is missing.
+- **Session frozen**: stop Streamlit with `Ctrl+C` and relaunch with the section 4 command; the demonstration reads committed data and needs no cleanup.
+
+## 10. Separate federated simulation demonstration
 
 Do not present federation as part of the active dashboard. Open a separate PowerShell session from the same worktree:
 
@@ -151,7 +200,7 @@ The existing scripts are:
 
 They write fixed paths under `reports/` and accept no output-directory argument. Use a disposable clone for a non-mutating script demonstration.
 
-## 10. Public Mirror Node verification
+## 11. Public Mirror Node verification
 
 Only when a genuine matching publication has been independently confirmed and a local evidence store exists:
 
@@ -163,7 +212,7 @@ Only when a genuine matching publication has been independently confirmed and a 
 
 This command is read-only with respect to Hedera and needs no private key. Run it only for a record whose four query fields match the reference assessment. A `submitted` receipt, the Sprint 02 proof, or an offline prepared record is not a verified publication.
 
-## 11. Offline fallback with accurate provenance
+### Offline fallback with accurate provenance
 
 If the network or ledger is unavailable:
 
@@ -182,3 +231,16 @@ Before ending the demonstration, confirm that:
 - no wallet, signing key, or topic creation was accessed;
 - the federated scripts were not started from the dashboard;
 - canonical data, detection thresholds, and source branches were not modified.
+
+## 13. Mandated disclosures
+
+State all of the following during the jury demonstration:
+
+- All data is synthetic and aggregated; no real patient data is used.
+- Detections are statistical signals, not clinical diagnoses or confirmed outbreaks.
+- The dashboard surfaces signals for human review; it does not diagnose, prescribe, or dispatch resources.
+- Hedera logging is not active for this assessment; the golden artifact is `not_published`.
+- No blockchain transaction, wallet, signing, or mainnet/testnet interaction occurs in this demonstration.
+- The federated module is a separate simulation using ordinary FedAvg, without secure aggregation or differential privacy, and without clinical validation.
+- Contract status is proposed and awaiting joint ratification; consumer acceptance is conditional.
+- The candidate branch is intentionally unpushed pending review and FIRAS coordination.
