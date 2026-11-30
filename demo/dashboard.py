@@ -36,6 +36,16 @@ if str(PROJECT_ROOT) not in sys.path:
 from ai_service.anomaly_detector import AnomalyDetector
 from ai_service.regional_detector import RegionalDetector
 from ai_service.alert_verifier import AlertVerifier
+from hedera_hcs.query import EvidenceQuery, build_evidence_query
+from demo.evidence_adapter import (
+    EXPECTED_NETWORK,
+    EVIDENCE_DISPLAY_STATES,
+    EVIDENCE_PUBLIC_FIELDS,
+    EVIDENCE_RECORD_SCHEMA_VERSION,
+    PROVENANCE_NOTES,
+    ReadOnlyHederaEvidenceProvider,
+    evaluate_evidence_record,
+)
 
 
 DATA_DIR = PROJECT_ROOT / "data" / "synthetic"
@@ -147,74 +157,91 @@ SEVERITY_ORDER = (
     "ISOLATED_ANOMALY",
 )
 
-# Hedera evidence contract (PROPOSED v0.1, awaiting coordination with FIRAS).
-# The dashboard never creates any of these values; it only renders fields that
-# a real, separately owned adapter supplies. See docs/HEDERA_EVIDENCE_CONTRACT.md.
-EVIDENCE_SCHEMA_VERSION = "0.1-proposed"
-EVIDENCE_STATES = (
-    "missing",
-    "pending",
-    "submitted",
-    "verified",
-    "failed",
-    "unavailable",
-)
-EVIDENCE_OPTIONAL_FIELDS = (
-    "topic_id",
-    "transaction_id",
-    "consensus_timestamp",
-    "sequence_number",
-    "payload_hash",
-    "explorer_url",
-)
+# Shared evidence contract v2 (PROPOSED, pending joint ratification). The
+# dashboard renders only provider-supplied fields after an exact query gate.
+# See docs/HEDERA_EVIDENCE_CONTRACT.md for the authoritative current document.
+EVIDENCE_SCHEMA_VERSION = "monitus.evidence-record.v1"
+EVIDENCE_CONTRACT_STATUS = "PROPOSED · pending joint ratification"
+EVIDENCE_STATES = EVIDENCE_DISPLAY_STATES
+EVIDENCE_OPTIONAL_FIELDS = EVIDENCE_PUBLIC_FIELDS
 EVIDENCE_STATE_META = {
     "missing": {
         "label": "Hedera integration pending",
         "tone": "info",
         "detail": (
-            "No evidence adapter is connected. No transaction ID, consensus "
-            "time or verification result is shown because none was supplied."
+            "No exact-query evidence provider is connected. No transaction ID, "
+            "consensus time or verification result is shown."
         ),
-    },
-    "pending": {
-        "label": "Evidence pending",
-        "tone": "warning",
-        "detail": "An adapter is connected but has not supplied evidence for this date.",
-    },
-    "submitted": {
-        "label": "Submitted, not verified",
-        "tone": "info",
-        "detail": "Provider reports a submission. Submission is not proof of verification.",
-    },
-    "verified": {
-        "label": "Evidence verified",
-        "tone": "ok",
-        "detail": (
-            "Provider explicitly declares this evidence verified. The dashboard "
-            "does not independently verify Hedera records."
-        ),
-    },
-    "failed": {
-        "label": "Verification failed",
-        "tone": "critical",
-        "detail": "Provider reports a failed verification. No success is implied.",
     },
     "unavailable": {
         "label": "Evidence unavailable",
         "tone": "warning",
         "detail": (
-            "Hedera evidence could not be used. Detection and all other views "
-            "remain fully available."
+            "Hedera evidence could not be used, or required metadata is absent. "
+            "Detection and all other views remain fully available."
         ),
+    },
+    "pending": {
+        "label": "Evidence pending",
+        "tone": "warning",
+        "detail": "The exact-query provider reports that verification is pending.",
+    },
+    "submitted": {
+        "label": "Submitted, not verified",
+        "tone": "info",
+        "detail": "The provider reports a submission. Submission is not proof.",
+    },
+    "verified": {
+        "label": "Evidence verified",
+        "tone": "ok",
+        "detail": (
+            "Exact date, scenario, incident identity and locally derived payload "
+            "hash matched, with valid network, provenance and metadata."
+        ),
+    },
+    "simulated": {
+        "label": "Offline simulation",
+        "tone": "warning",
+        "detail": (
+            "The provider returned offline simulated evidence. This is not "
+            "genuine blockchain proof."
+        ),
+    },
+    "mismatch": {
+        "label": "Evidence mismatch",
+        "tone": "critical",
+        "detail": (
+            "The provider response conflicts with the exact query, canonical "
+            "schema, network or authoritative integrity checks."
+        ),
+    },
+    "failed": {
+        "label": "Verification failed",
+        "tone": "critical",
+        "detail": "The provider reports a failed verification. No success is implied.",
     },
 }
 EVIDENCE_FIELD_LABELS = {
-    "topic_id": "Topic ID",
+    "schema_version": "Provider schema",
+    "incident_id": "Incident ID",
+    "assessment_date": "Assessment date",
+    "scenario": "Scenario",
+    "payload_hash": "Canonical payload hash",
+    "upstream_evidence_hash": "Upstream evidence hash",
+    "evidence_version": "Evidence version",
+    "network": "Network",
+    "source": "Source",
+    "verification_status": "Provider verification status",
     "transaction_id": "Transaction ID",
-    "consensus_timestamp": "Consensus timestamp",
+    "topic_id": "Topic ID",
     "sequence_number": "Sequence number",
-    "payload_hash": "Payload hash",
+    "consensus_timestamp": "Consensus timestamp",
     "explorer_url": "Explorer link",
+    "mirror_node_url": "Mirror Node proof link",
+    "verified_at": "Verification timestamp",
+    "last_error": "Provider detail",
+    "canonical_schema_version": "Canonical schema version",
+    "verification_provenance": "Verification provenance",
 }
 
 # Fixed topology positions: no invented geography, only the real hospital IDs.
@@ -838,91 +865,78 @@ def network_figure(
     return fig
 
 
-# Dashboard-owned integration boundary. No provider is attached by default, so
-# the UI stays usable when Hedera is unavailable and never invents evidence.
-_evidence_provider: Optional[Callable[[str], Optional[Dict]]] = None
+# Exact-query integration boundary. The provider is attached at runtime, never
+# at import time, and receives the four-field EvidenceQuery derived from the
+# real selected assessment. There is no date-only production lookup.
+_evidence_provider: Optional[Callable[[EvidenceQuery], Optional[Mapping]]] = None
 
 
-def set_evidence_provider(provider: Optional[Callable[[str], Optional[Dict]]]) -> None:
-    """Attach (or detach with ``None``) a real Hedera evidence provider.
-
-    The provider is owned elsewhere (FIRAS's HCS work). It must accept a date
-    string and return a raw evidence mapping or ``None``. The dashboard only
-    consumes what it returns; it never constructs identifiers or proofs.
-    """
+def set_evidence_provider(
+    provider: Optional[Callable[[EvidenceQuery], Optional[Mapping]]],
+) -> None:
+    """Attach an exact-query provider, or detach it with ``None``."""
     global _evidence_provider
     if provider is not None and not callable(provider):
         raise TypeError("evidence provider must be callable or None")
     _evidence_provider = provider
 
 
-def hedera_evidence_for_date(assessment_date: str) -> Optional[Dict]:
-    """Return raw evidence from the attached provider, if any.
+def ensure_default_evidence_provider() -> None:
+    """Attach the real credential-free provider when no test provider is set.
 
-    With no provider attached this always returns ``None``. Nothing is
-    generated, inferred or backfilled here.
+    Construction is lazy so importing the dashboard has no external side
+    effects. If initialization fails the dashboard remains fully usable and
+    simply reports missing evidence.
     """
+    global _evidence_provider
+    if _evidence_provider is not None:
+        return
+    try:
+        provider = ReadOnlyHederaEvidenceProvider()
+    except Exception:
+        return
+    _evidence_provider = provider.lookup_query
+
+
+def hedera_evidence_for_assessment(
+    assessment: Mapping,
+    scenario: str,
+    *,
+    refresh: bool = False,
+) -> Optional[Dict]:
+    """Look up evidence using the exact shared four-field query."""
+    query = build_evidence_query(assessment, scenario=scenario)
     if _evidence_provider is None:
         return None
-    return _evidence_provider(assessment_date)
+    if refresh:
+        provider_refresh = getattr(_evidence_provider, "refresh", None)
+        if callable(provider_refresh):
+            provider_refresh()
+    try:
+        raw = _evidence_provider(query)
+    except Exception as exc:
+        return {
+            "schema_version": EVIDENCE_RECORD_SCHEMA_VERSION,
+            "verification_status": "unavailable",
+            "network": None,
+            "last_error": f"Provider read failed: {type(exc).__name__}",
+        }
+    return dict(raw) if isinstance(raw, Mapping) else raw
 
 
 def evidence_readiness_label() -> str:
-    """Truthful readiness indicator derived from the provider state only."""
+    """Truthful readiness indicator derived only from provider availability."""
     if _evidence_provider is None:
         return EVIDENCE_STATE_META["missing"]["label"]
-    return "Evidence adapter connected · no record verified by dashboard"
+    return "Exact-query evidence adapter connected · no claim fabricated"
 
 
-def normalize_evidence(raw: Optional[object]) -> Optional[Dict]:
-    """Normalize a provider payload without inventing or upgrading evidence.
-
-    ``None`` means no evidence object exists. Any supplied field is copied only
-    when it is a non-empty scalar. The state is taken exclusively from an
-    explicit ``verification_status`` (or ``state`` alias); a transaction ID
-    alone never becomes "verified". Unknown or missing states become
-    "unavailable" so unsupported claims are never displayed.
-    """
-    if raw is None:
-        return None
-
-    if not isinstance(raw, Mapping):
-        return {
-            "state": "unavailable",
-            "fields": {},
-            "note": "Provider returned an unsupported payload type.",
-            "schema_version": None,
-            "source": None,
-            "is_verified": False,
-        }
-
-    status = raw.get("verification_status", raw.get("state"))
-    status = status.strip().lower() if isinstance(status, str) else ""
-    state = status if status in EVIDENCE_STATES else "unavailable"
-
-    fields: Dict[str, str] = {}
-    for key in EVIDENCE_OPTIONAL_FIELDS:
-        value = raw.get(key)
-        if isinstance(value, (str, int)) and str(value).strip():
-            fields[key] = str(value).strip()
-
-    if not status:
-        note = "No evidence state was supplied by the provider."
-    elif state == "unavailable":
-        note = f"Unknown evidence state '{status}' supplied by the provider."
-    else:
-        note = ""
-
-    version = raw.get("schema_version")
-    source = raw.get("source")
-    return {
-        "state": state,
-        "fields": fields,
-        "note": note,
-        "schema_version": version.strip() if isinstance(version, str) else None,
-        "source": source.strip() if isinstance(source, str) else None,
-        "is_verified": state == "verified",
-    }
+def normalize_evidence(
+    raw: Optional[object],
+    query: Optional[EvidenceQuery] = None,
+) -> Optional[Dict]:
+    """Normalize and gate a provider response without inventing evidence."""
+    return evaluate_evidence_record(raw, query, network=EXPECTED_NETWORK)
 
 
 # ---------------------------------------------------------------------------
@@ -1350,26 +1364,33 @@ def render_incident_center(data: Dict) -> None:
     )
 
 
-def render_evidence_audit(data: Dict) -> None:
-    """Render provider-declared Hedera evidence states; never fabricate any."""
+def render_evidence_audit(data: Dict, scenario: str) -> None:
+    """Render exact-query provider evidence with explicit, honest states."""
     st.markdown('<div class="mu-section">Evidence &amp; audit</div>', unsafe_allow_html=True)
 
-    table = flagged_frame(data.get("assessments", []))
-    if table.empty:
-        st.info("No flagged date available to associate with future evidence.")
-        selected_date = None
-    else:
-        selected_date = st.selectbox("Flagged date for evidence review", list(table["Date"]))
+    assessments = [
+        item
+        for item in data.get("assessments", [])
+        if isinstance(item, Mapping) and item.get("date")
+    ]
+    if not assessments:
+        st.info("No assessment is available for exact-query evidence review.")
+        return
 
-    raw = hedera_evidence_for_date(selected_date) if selected_date else None
-    evidence = normalize_evidence(raw)
+    dates = [str(item["date"]) for item in assessments]
+    selected_date = st.selectbox("Assessment date for evidence review", dates)
+    selected = next(item for item in assessments if str(item["date"]) == selected_date)
+    query = build_evidence_query(selected, scenario=scenario)
+    refresh = st.button("Refresh evidence lookup")
+    raw = hedera_evidence_for_assessment(selected, scenario, refresh=refresh)
+    evidence = normalize_evidence(raw, query)
     state = evidence["state"] if evidence is not None else "missing"
     meta = EVIDENCE_STATE_META[state]
 
     st.markdown(
         '<div class="mu-evidence">'
         f'<div class="mu-card {meta["tone"]}">'
-        f'<div class="mu-label">Hedera HCS evidence · schema {EVIDENCE_SCHEMA_VERSION}</div>'
+        f'<div class="mu-label">Hedera HCS evidence · {EVIDENCE_SCHEMA_VERSION}</div>'
         f'<div class="mu-value" style="font-size:20px;">{meta["label"]}</div>'
         f'<div class="mu-body">{html.escape(meta["detail"])}</div></div></div>',
         unsafe_allow_html=True,
@@ -1378,46 +1399,58 @@ def render_evidence_audit(data: Dict) -> None:
         '<div class="mu-note"><strong>Three distinct layers.</strong> '
         "Input: synthetic aggregated counts, not patient data. "
         "Findings: statistical/AI-generated signals for human review, not "
-        "clinical confirmation. Evidence: external Hedera records; none is "
-        "present in this prototype.</div>",
+        "clinical confirmation. Evidence: external Hedera records, shown only "
+        "when the provider supplies an exact match.</div>",
         unsafe_allow_html=True,
     )
 
-    if selected_date:
-        st.caption(f"Selected flagged date: {selected_date}")
-        fields = evidence["fields"] if evidence else {}
-        cards = ""
-        for key in EVIDENCE_OPTIONAL_FIELDS:
-            label = EVIDENCE_FIELD_LABELS[key]
-            if key in fields:
-                value = fields[key]
-                if key == "explorer_url" and value.lower().startswith(
-                    ("http://", "https://")
-                ):
-                    body = f'<a href="{html.escape(value, quote=True)}" target="_blank" rel="noopener">{html.escape(value)}</a>'
-                else:
-                    body = html.escape(value)
+    st.caption(
+        f"Exact query: {query.assessment_date} · {query.scenario} · "
+        f"{query.incident_id} · {query.payload_hash}"
+    )
+    if raw is None:
+        st.caption(
+            "No exact provider record for this assessment. The reference "
+            "assessment remains not_published."
+        )
+
+    fields = evidence["fields"] if evidence else {}
+    cards = ""
+    for key in EVIDENCE_PUBLIC_FIELDS:
+        label = EVIDENCE_FIELD_LABELS[key]
+        if key in fields:
+            value = fields[key]
+            if key in ("explorer_url", "mirror_node_url") and value.lower().startswith(
+                ("http://", "https://")
+            ):
+                body = f'<a href="{html.escape(value, quote=True)}" target="_blank" rel="noopener">{html.escape(value)}</a>'
             else:
-                body = "Unavailable · not supplied"
-            cards += (
-                '<div class="mu-field"><div class="mu-label">'
-                f"{label}</div><div class=\"mu-value\">{body}</div></div>"
-            )
-        st.markdown(f'<div class="mu-fields">{cards}</div>', unsafe_allow_html=True)
-        if evidence and evidence["note"]:
-            st.markdown(
-                f'<div class="mu-note alert">{html.escape(evidence["note"])}</div>',
-                unsafe_allow_html=True,
-            )
-        if evidence and evidence["source"]:
-            st.caption(f"Evidence source: {evidence['source']}")
-        if evidence and evidence["schema_version"]:
-            st.caption(f"Provider schema: {evidence['schema_version']}")
+                body = html.escape(value)
+        else:
+            body = "Not supplied" if key != "verified_at" else "Not supplied · no exact UTC instant"
+        cards += (
+            '<div class="mu-field"><div class="mu-label">'
+            f"{label}</div><div class=\"mu-value\">{body}</div></div>"
+        )
+    st.markdown(f'<div class="mu-fields">{cards}</div>', unsafe_allow_html=True)
+
+    if evidence and evidence["note"]:
+        st.markdown(
+            f'<div class="mu-note alert">{html.escape(evidence["note"])}</div>',
+            unsafe_allow_html=True,
+        )
+    provenance = evidence["provenance"] if evidence else None
+    if provenance in PROVENANCE_NOTES:
+        st.caption(f"Provenance: {PROVENANCE_NOTES[provenance]}")
+    if evidence and evidence["is_verified"]:
+        freshness = (
+            evidence["verified_at"] or "not supplied · captured verification only"
+        )
+        st.caption(f"Verification freshness: {freshness}")
 
     st.caption(
-        "Contract PROPOSED v0.1 — awaiting coordination with FIRAS. "
-        "set_evidence_provider() attaches a real adapter; with none attached "
-        "this view stays usable and shows no Hedera identifiers or proofs."
+        f"Contract {EVIDENCE_CONTRACT_STATUS}. Consumer compatibility acceptance "
+        "passed conditionally; joint ratification and publication remain separate."
     )
 
 
@@ -1468,6 +1501,7 @@ def main() -> None:
         initial_sidebar_state="expanded",
     )
     inject_styles()
+    ensure_default_evidence_provider()
 
     section, scenario = render_sidebar()
     data = load_scenario(scenario)
@@ -1488,7 +1522,7 @@ def main() -> None:
     elif section == "Incident Center":
         render_incident_center(data)
     elif section == "Evidence & Audit":
-        render_evidence_audit(data)
+        render_evidence_audit(data, scenario)
     elif section == "Response Coordination":
         render_response_coordination()
 

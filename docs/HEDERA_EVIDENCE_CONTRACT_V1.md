@@ -1,6 +1,9 @@
-# PROPOSED — MONITUS Hedera evidence contract v1
+# SUPERSEDED SOURCE — MONITUS Hedera evidence contract v1
 
-**Status: PROPOSED — awaiting joint technical-lead approval.** This document is
+**Status: historical source only.** This document was `PROPOSED` and is retained
+unchanged for provenance. The single authoritative current contract is
+`docs/HEDERA_EVIDENCE_CONTRACT.md`, which harmonizes this v1 source with the
+Command Center consumer proposal and records conditional acceptance. It was
 written from the Hedera HCS owner's side. It does **not** modify
 `demo/dashboard.py`, `origin/feature/command-center`, PR #2, `master` or `main`.
 The downstream contract remains a proposal until the Command Center owner
@@ -11,8 +14,8 @@ accepts the dashboard-side changes in section 9.
 For selectable Command Center assessments, the canonical payload is now
 `monitus.incident.v2`, which covers all nine assessment fields. The unchanged
 `monitus.incident.v1` rules remain authoritative only for the genuine Sprint 02
-historical proof and incomplete legacy assessments. This document is still
-**PROPOSED**; no dashboard file was modified and no new HCS message was
+historical proof and incomplete legacy assessments. This historical source was
+**PROPOSED**; no dashboard file was modified by FIRAS and no new HCS message was
 published.
 
 ## 1. Scope and source of truth

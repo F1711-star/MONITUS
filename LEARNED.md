@@ -660,3 +660,89 @@ Chaque correction a été couverte par un test de non-régression dans `tests/te
 - Suite complète relancée avec le `.venv` du projet : `Ran 277 tests in 2.900s`, `OK (skipped=1)` — 276 réussis, 0 échec, 0 erreur, 1 ignoré volontairement.
 - Les trois CSV synthétiques modifiés par les tests ont été restaurés avec `git checkout --` ; ils ne font pas partie du changement.
 - Aucune erreur rencontrée pendant cette dernière exécution.
+
+## 30 novembre 2026 - CHAHD-04C : branche d'intégration de publication
+
+Objectif : réunir les historiques épinglés de CHAHD et FIRAS sur une branche
+d'intégration distincte, brancher le fournisseur de preuve FIRAS au Command
+Center, puis vérifier sans écrire sur Hedera ni publier quoi que ce soit.
+
+### 1) Historique et branches
+- Branche créée : `integration/monitus-release`, worktree séparé
+  `C:\Users\Chahd\MONITUS-release`. Le worktree CHAHD actif est resté sur
+  `feature/command-center` propre à `832d02b3ddd5dd9fb53b89b81130a8cafe7738b1`.
+- Base commune vérifiée : `4a4aca0f254f1a60b2251f97cf59afdcc2f725b8`.
+- Fusion CHAHD `--no-ff` : `0c66fc7f4e864ed41d45f839477a9e2b08792d31`, parents
+  master et `832d02b3ddd5dd9fb53b89b81130a8cafe7738b1`.
+- Fusion FIRAS `--no-ff` : `e12c1ac5d59103b1b256370be13c9b3de3c76f3a`, parents
+  la fusion CHAHD et `3509703b9b4ea0d80d5fab1a022247ce93a71460`.
+- La tête fédérée `1087ac477b84626d15cbc98a771adbe15e05c443` n'est pas un
+  ancêtre de la branche d'intégration. Aucune PR, rebase, squash, reset ni
+  force-push n'a été fait.
+- Conflit `LEARNED.md` résolu en conservant toutes les lignes uniques des deux
+  branches : 308 lignes CHAHD et 519 lignes FIRAS présentes dans la fusion.
+
+### 2) Contrat et adaptateur
+- `docs/HEDERA_EVIDENCE_CONTRACT.md` est devenu le contrat courant unique.
+  `docs/HEDERA_EVIDENCE_CONTRACT_V1.md` est conservé comme source historique
+  remplacée. Le contrat reste **PROPOSED** et l'acceptation du consommateur est
+  conditionnelle, sans autorisation de publication.
+- Nouveau fichier `demo/evidence_adapter.py` : requête exacte à quatre champs
+  (`date`, `scenario`, `incident_id`, `payload_hash`), cache clé par cette
+  requête complète, lecture seule, sans credentials, réseau, écriture, signature
+  ni hash codé en dur en production.
+- `demo/dashboard.py` n'a plus de recherche par date seule. Le hook reçoit un
+  `EvidenceQuery`. Le fournisseur réel est attaché paresseusement via
+  `ensure_default_evidence_provider()`, et le bouton de rafraîchissement vide
+  seulement le cache mémoire.
+- Les cinq sections, le thème dark neon V5, les seuils, les scénarios, les
+  marques officielles transparentes et la sémantique d'autorisation humaine ont
+  été conservés. Aucun changement aux détecteurs, CSV synthétiques, jeux de
+  données ni à `hedera_hcs/canonical.py`.
+
+### 3) Vérifications réelles
+- Après correction de l'interface du fournisseur, tests ciblés :
+  `Ran 58 tests in 0.799s` / `OK`. Les 24 tests du consommateur FIRAS couvrent
+  requête exacte, isolation par scénario, tous les états, provenance et
+  fraîcheur, cache, initialisation sans credentials, réponses malformées,
+  timeout et absence d'écriture.
+- Suite combinée complète relancée deux fois : d'abord
+  `Ran 335 tests in 10.583s` / `OK (skipped=1)`, puis après correction
+  `Ran 335 tests in 9.326s` / `OK (skipped=1)`. Le test ignoré est celui du
+  testnet réel opt-in, non activé.
+- Porte de hachage rejouée dans deux processus Python neufs après la dernière
+  correction (PID 15680 et 15592) : empreinte de l'évaluation
+  `417925330aced3810ee5c7772e954dabd3da02b90138a506436e6160f35c50ac`,
+  identifiant `INC-62910CA8065DE496CA113941`, hash du payload
+  `5ec620d017e42d3f39e7b2e64740ec8dd8b15480b723f4a1d848710476a66617`, hash de
+  l'enveloppe `69901a966aceb8746703c51bff47b67671206ef3371db03742fe1b80f757e2bf`,
+  `upstream_evidence_hash=null`, `not_published`. Tous les contrôles étaient vrais.
+- QA navigateur sur `http://127.0.0.1:8504/` : cinq sections ouvertes, options
+  de scénario `Normal baseline`, `Regional outbreak`, `Reporting error`, seuils
+  et avertissement `NO PATIENT DATA` visibles, zéro erreur console après
+  redémarrage. Captures gardées hors dépôt dans
+  `C:\Users\Chahd\AppData\Local\Temp\opencode\monitus-integration-qa`.
+- La preuve historique Sprint 02 est restée isolée ; elle n'a pas été attachée
+  à l'évaluation `2024-03-18`.
+
+### 4) Erreurs rencontrées et corrigées
+- Deux échecs d'assertion pendant les premiers tests ciblés : l'état
+  `missing` n'est pas un état renvoyé par le fournisseur, et les champs nuls ne
+  sont pas copiés. Les tests ont été corrigés pour refléter le contrat.
+- Le QA navigateur a montré `Provider read failed: TypeError` : le fournisseur
+  par défaut était attaché avec une signature qui attendait `(assessment,
+  scenario)` alors que le dashboard transmet un `EvidenceQuery`. La méthode
+  `lookup_query` a été ajoutée et le test de démarrage renforcé.
+- Le premier serveur Streamlit a été arrêté par la limite de 120 secondes de
+  l'outil ; les erreurs de santé vues à ce moment-là venaient de cet arrêt. Le
+  serveur a été relancé avec une limite plus longue et la vérification a été
+  refaite sans erreur console.
+
+### 5) Limites et état de sécurité
+- Aucun message HCS, écriture Hedera, portefeuille, clé privée, commande de
+  publication, contrat déployé, PR ni modification de `master` ou des branches
+  source n'a eu lieu.
+- Incertitude restante : la ratification conjointe du contrat et toute
+  publication réelle demandent une autorisation séparée. Les tests navigateur
+  utilisent uniquement des scénarios synthétiques et ne prouvent aucune
+  vérification blockchain de l'évaluation de référence.
