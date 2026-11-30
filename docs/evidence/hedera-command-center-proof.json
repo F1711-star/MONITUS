@@ -1,0 +1,108 @@
+{
+  "schema_version": "monitus.hedera.testnet.proof.v1",
+  "network": "testnet",
+  "status": "verified",
+  "data_classification": "synthetic_non_identifying",
+  "captured_date": "2026-11-30",
+  "topic": {
+    "topic_id": "0.0.11662667",
+    "memo": null,
+    "created_timestamp": null,
+    "creation_transaction_id": null,
+    "deleted": null,
+    "admin_key_present": null,
+    "submit_key_present": null,
+    "publisher_scope": "Not included in sanitized export; verify topic keys via Mirror Node if needed."
+  },
+  "account_check": {
+    "account_id": "0.0.10621505",
+    "balance_hbars": null,
+    "balance_source": "not_included_in_sanitized_export",
+    "writes_executed": false
+  },
+  "evidence": {
+    "incident_id": "INC-62910CA8065DE496CA113941",
+    "evidence_version": 1,
+    "source": "hedera_testnet",
+    "verification_status": "verified",
+    "transaction_id": "0.0.10621505@1796070315.251350641",
+    "mirror_transaction_id": "0.0.10621505-1796070315-251350641",
+    "topic_id": "0.0.11662667",
+    "sequence_number": 2,
+    "consensus_timestamp": "1796070323.221649126",
+    "payload_hash": "5ec620d017e42d3f39e7b2e64740ec8dd8b15480b723f4a1d848710476a66617",
+    "envelope_sha256": "69901a966aceb8746703c51bff47b67671206ef3371db03742fe1b80f757e2bf",
+    "submitted_bytes_sha256": "69901a966aceb8746703c51bff47b67671206ef3371db03742fe1b80f757e2bf",
+    "retrieved_bytes_sha256": "69901a966aceb8746703c51bff47b67671206ef3371db03742fe1b80f757e2bf",
+    "canonical_payload": {
+      "schema_version": "monitus.incident.v2",
+      "incident_id": "INC-62910CA8065DE496CA113941",
+      "incident_date": "2024-03-18",
+      "scenario": "regional_outbreak",
+      "signal_status": "REGIONAL_SIGNAL_REQUIRES_REVIEW",
+      "supporting_hospitals": [
+        "HOSP_SOU",
+        "HOSP_TUN"
+      ],
+      "num_supporting_sites": 2,
+      "explanation": "Regional signal involving 2 hospitals on 2024-03-18, with persistence: 2 regional-signal days in trailing 3-day window. Requires review. NOT a confirmed outbreak.",
+      "evidence_dates": [
+        "2024-03-17",
+        "2024-03-18"
+      ],
+      "checks_passed": [
+        "no_duplicates",
+        "no_duplicates",
+        "persistence_check"
+      ],
+      "checks_failed": [],
+      "data_quality_warnings": [],
+      "upstream_evidence_hash": null
+    },
+    "hcs_envelope": {
+      "schema_version": "monitus.hcs.evidence.v2",
+      "incident_schema_version": "monitus.incident.v2",
+      "incident_id": "INC-62910CA8065DE496CA113941",
+      "hash_algorithm": "sha-256",
+      "payload_hash": "5ec620d017e42d3f39e7b2e64740ec8dd8b15480b723f4a1d848710476a66617"
+    }
+  },
+  "independent_verification": {
+    "method": "Hedera Mirror Node REST API, read-only, no new HCS transaction",
+    "transaction_lookup": {
+      "found": true,
+      "result": "SUCCESS",
+      "name": "CONSENSUSSUBMITMESSAGE",
+      "consensus_timestamp": "1796070323.221649126",
+      "topic_id": "0.0.11662667"
+    },
+    "timestamp_message_correlation": {
+      "found": true,
+      "topic_id": "0.0.11662667",
+      "consensus_timestamp": "1796070323.221649126",
+      "sequence_number": 2,
+      "retrieved_bytes_match_local_envelope": true
+    },
+    "message_sequence_verification": {
+      "sequence_number": 2,
+      "status": "verified"
+    },
+    "tamper_demo": {
+      "performed": false,
+      "note": "No tamper mutation performed during export."
+    },
+    "verified_urls_checked_http_200": [
+      "https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.10621505-1796070315-251350641",
+      "https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11662667/messages/2",
+      "https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11662667/messages?timestamp=1796070323.221649126"
+    ],
+    "verification_timestamp_utc": "2026-11-30T20:26:41Z",
+    "verification_provenance": "live_reverification"
+  },
+  "scope_limits": [
+    "Hedera testnet only; no mainnet or previewnet transaction was created.",
+    "HCS proves integrity, ordering and timestamp of the anchored hash; it does not prove medical accuracy or clinical authority.",
+    "Only anchored fields are covered by payload_hash.",
+    "This sanitized proof excludes credentials and private evidence-store contents."
+  ]
+}
